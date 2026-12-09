@@ -1,3 +1,16 @@
+了解。エスカレーター制限を解除し、エレベーターの挙動を修正した最新版を出力する。
+
+### 今回の修正内容
+
+* **エスカレーター制限の解除**: 鬼がどの階からでもエスカレーターを利用できるよう戻した。
+* **エレベーター降車ルールの固定**: 鬼が乗車時に決めた目的階（例: 4F）へ移動中、プレイヤーが別の階へ動いても行き先を変更せず、**必ず目的階（4F）で降りる**よう変更した。
+* **降りた階からの再搭乗禁止**: 鬼がエレベーターで降りた階（`noElevatorFloor`）からは、同じエレベーターに再び乗れないよう制限した。別の階へ移動すると解除される。
+
+---
+
+### `index.html`
+
+```html
 <!DOCTYPE html>
 <html lang="ja">
 <head>
@@ -371,7 +384,7 @@
       aiTimer: 0,
       targetGoal: null,
       elevTargetFloor: null,
-      noEscalatorFloor: null // エレベーターで降りた階ではエスカレーターに乗れない
+      noElevatorFloor: null // エレベーターで降りた階からは再びエレベーターに乗れない
     });
     enemyDisplay.textContent = enemies.length;
   }
@@ -466,50 +479,50 @@
         continue;
       }
 
-      // 選択肢1: この階から使えるエスカレーター
-      // ※初期位置（curr.firstStep === null）かつ、エレベーターで降りた直後の階（noEscalatorFloor）ならエスカレーター使用不可
-      const canUseEscalatorOnThisFloor = !(curr.firstStep === null && enemy.noEscalatorFloor === curr.floor);
+      // 選択肢1: この階から使えるエスカレーター（制限なし）
+      for (const esc of escalators) {
+        if (esc.fromFloor === curr.floor) {
+          const walkTime = Math.abs(esc.startX - curr.x) / ENEMY_SPEED;
+          const dist = Math.hypot(esc.endX - esc.startX, esc.endY - esc.startY);
+          const rideTime = dist / ESCALATOR_SPEED;
+          const nextCost = curr.cost + walkTime + rideTime;
 
-      if (canUseEscalatorOnThisFloor) {
-        for (const esc of escalators) {
-          if (esc.fromFloor === curr.floor) {
-            const walkTime = Math.abs(esc.startX - curr.x) / ENEMY_SPEED;
-            const dist = Math.hypot(esc.endX - esc.startX, esc.endY - esc.startY);
-            const rideTime = dist / ESCALATOR_SPEED;
-            const nextCost = curr.cost + walkTime + rideTime;
-
-            if (visitedCost[esc.toFloor] === undefined || nextCost < visitedCost[esc.toFloor] + 1.5) {
-              if (visitedCost[esc.toFloor] === undefined || nextCost < visitedCost[esc.toFloor]) {
-                visitedCost[esc.toFloor] = nextCost;
-              }
-              queue.push({
-                floor: esc.toFloor,
-                x: esc.endX,
-                firstStep: curr.firstStep || { action: 'USE_ESCALATOR', esc: esc, x: esc.startX },
-                cost: nextCost
-              });
+          if (visitedCost[esc.toFloor] === undefined || nextCost < visitedCost[esc.toFloor] + 1.5) {
+            if (visitedCost[esc.toFloor] === undefined || nextCost < visitedCost[esc.toFloor]) {
+              visitedCost[esc.toFloor] = nextCost;
             }
+            queue.push({
+              floor: esc.toFloor,
+              x: esc.endX,
+              firstStep: curr.firstStep || { action: 'USE_ESCALATOR', esc: esc, x: esc.startX },
+              cost: nextCost
+            });
           }
         }
       }
 
-      // 選択肢2: 左右のエレベーターをそれぞれ評価
-      for (const elev of elevators) {
-        const walkToElev = Math.abs(elev.x - curr.x) / ENEMY_SPEED;
-        const elevWait = (elev.state === 'DOOR_OPEN' && elev.currentFloor === curr.floor)
-          ? 0.2
-          : (Math.abs(elev.currentFloor - curr.floor) * FLOOR_HEIGHT) / elev.speed + 2.5;
-        const elevTravel = (Math.abs(targetFloor - curr.floor) * FLOOR_HEIGHT) / elev.speed;
-        const elevTotalCost = curr.cost + walkToElev + elevWait + elevTravel;
+      // 選択肢2: 左右のエレベーターを評価
+      // ※エレベーターで降りた直後の階（noElevatorFloor）からは再びエレベーターに乗れない
+      const canUseElevatorOnThisFloor = !(curr.firstStep === null && enemy.noElevatorFloor === curr.floor);
 
-        if (elevTotalCost < minTotalCost) {
-          minTotalCost = elevTotalCost;
-          bestPlan = curr.firstStep || {
-            action: 'USE_ELEVATOR',
-            elev: elev,
-            x: elev.x,
-            destFloor: targetFloor
-          };
+      if (canUseElevatorOnThisFloor) {
+        for (const elev of elevators) {
+          const walkToElev = Math.abs(elev.x - curr.x) / ENEMY_SPEED;
+          const elevWait = (elev.state === 'DOOR_OPEN' && elev.currentFloor === curr.floor)
+            ? 0.2
+            : (Math.abs(elev.currentFloor - curr.floor) * FLOOR_HEIGHT) / elev.speed + 2.5;
+          const elevTravel = (Math.abs(targetFloor - curr.floor) * FLOOR_HEIGHT) / elev.speed;
+          const elevTotalCost = curr.cost + walkToElev + elevWait + elevTravel;
+
+          if (elevTotalCost < minTotalCost) {
+            minTotalCost = elevTotalCost;
+            bestPlan = curr.firstStep || {
+              action: 'USE_ELEVATOR',
+              elev: elev,
+              x: elev.x,
+              destFloor: targetFloor
+            };
+          }
         }
       }
     }
@@ -557,7 +570,6 @@
           return;
         }
       } else if (player.state === 'ELEVATOR' && enemy.state === 'ELEVATOR') {
-        // 同じエレベーターに同乗したらアウト
         if (player.elevObj === enemy.elevObj) {
           triggerGameOver();
           return;
@@ -630,22 +642,24 @@
         enemy.x += Math.sign(diffX) * ENEMY_SPEED * dt;
         enemy.x = Math.max(BUILDING_LEFT + 15, Math.min(BUILDING_RIGHT - 15, enemy.x));
       } else {
-        if (
-          goal.action === 'USE_ESCALATOR' &&
-          goal.esc.fromFloor === enemy.floor &&
-          enemy.noEscalatorFloor !== enemy.floor
-        ) {
+        if (goal.action === 'USE_ESCALATOR' && goal.esc.fromFloor === enemy.floor) {
           enemy.state = 'ESCALATOR';
           enemy.escObj = goal.esc;
           enemy.escProgress = 0;
           enemy.x = goal.esc.startX;
           enemy.y = goal.esc.startY;
-        } else if (goal.action === 'USE_ELEVATOR' && goal.elev) {
+          enemy.noElevatorFloor = null; // 別の階へ移動したら制限解除
+        } else if (
+          goal.action === 'USE_ELEVATOR' &&
+          goal.elev &&
+          enemy.noElevatorFloor !== enemy.floor
+        ) {
           const elev = goal.elev;
           if (elev.state === 'DOOR_OPEN' && elev.currentFloor === enemy.floor) {
             enemy.state = 'ELEVATOR';
             enemy.elevObj = elev;
             enemy.x = elev.x;
+            // 乗車時に確定した目的階（ゴール）を固定保持する
             enemy.elevTargetFloor = goal.destFloor;
             elev.requestFloor(goal.destFloor);
           } else {
@@ -667,7 +681,7 @@
         enemy.state = 'WALKING';
         enemy.escObj = null;
         enemy.targetGoal = null;
-        enemy.noEscalatorFloor = null; // 別の階へ移動したら制限解除
+        enemy.noElevatorFloor = null; // 別の階へ移動したら制限解除
       } else {
         enemy.x = esc.startX + (esc.endX - esc.startX) * enemy.escProgress;
         enemy.y = esc.startY + (esc.endY - esc.startY) * enemy.escProgress;
@@ -679,20 +693,17 @@
       enemy.y = elev.y;
       enemy.floor = elev.currentFloor;
 
-      // 指定した降車階（またはプレイヤーがいる階）に到着してドアが開いたら降りる
-      if (elev.state === 'DOOR_OPEN') {
-        const playerFloor = player.state === 'ESCALATOR' ? player.escObj.toFloor : player.floor;
-        if (elev.currentFloor === enemy.elevTargetFloor || elev.currentFloor === playerFloor) {
-          enemy.state = 'WALKING';
-          // 左右どちらのエレベーターかに応じて建物内側へ降りる
-          enemy.x = elev.id === 'LEFT' ? elev.x + 26 : elev.x - 26;
-          enemy.elevObj = null;
-          enemy.targetGoal = null;
-          // 降りた階では再びエスカレーターに乗れないようにする
-          enemy.noEscalatorFloor = enemy.floor;
-        } else {
-          elev.requestFloor(enemy.elevTargetFloor);
-        }
+      // プレイヤーが動いても変更せず、乗車時に決めた elevTargetFloor でのみ降車する
+      if (elev.state === 'DOOR_OPEN' && elev.currentFloor === enemy.elevTargetFloor) {
+        enemy.state = 'WALKING';
+        enemy.x = elev.id === 'LEFT' ? elev.x + 26 : elev.x - 26;
+        enemy.elevObj = null;
+        enemy.targetGoal = null;
+        enemy.elevTargetFloor = null;
+        // 降りた階からは再びエレベーターに乗れないようにする
+        enemy.noElevatorFloor = enemy.floor;
+      } else if (elev.state !== 'MOVING' && elev.targetFloor !== enemy.elevTargetFloor) {
+        elev.requestFloor(enemy.elevTargetFloor);
       }
     }
   }
@@ -751,7 +762,6 @@
     for (let f = 1; f <= NUM_FLOORS; f++) {
       const y = getFloorY(f);
 
-      // 床ライン
       ctx.strokeStyle = '#475569';
       ctx.lineWidth = 4;
       ctx.beginPath();
@@ -759,14 +769,12 @@
       ctx.lineTo(BUILDING_RIGHT, y);
       ctx.stroke();
 
-      // 階数表示 (中央背景)
       ctx.fillStyle = 'rgba(148, 163, 184, 0.16)';
       ctx.font = 'bold 30px sans-serif';
       ctx.textAlign = 'center';
       ctx.fillText(`${f}F`, 500, y - 16);
       ctx.textAlign = 'left';
 
-      // 左右エレベーター呼び出しランプ表示
       for (const elev of elevators) {
         const isCalled = elev.callQueue.includes(f) || (elev.state === 'MOVING' && elev.targetFloor === f);
         const lampX = elev.id === 'LEFT'
@@ -864,7 +872,6 @@
     // 敵描画
     for (const enemy of enemies) {
       const isRidingEsc = enemy.state === 'ESCALATOR';
-      // エスカレーター乗車中は半透明にして接触セーフ状態であることを視覚化
       ctx.save();
       if (isRidingEsc) ctx.globalAlpha = 0.65;
       drawCharacter(enemy.x, enemy.y, '#ef4444', '#991b1b', '鬼');
@@ -908,3 +915,5 @@
 </script>
 </body>
 </html>
+
+```
