@@ -1,0 +1,862 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MALL ESCAPE - 2Dサバイバル鬼ごっこ</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      user-select: none;
+    }
+    body {
+      background-color: #12141a;
+      color: #e2e8f0;
+      font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      min-height: 100vh;
+      overflow: hidden;
+    }
+    #game-wrapper {
+      position: relative;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.7);
+      border: 2px solid #2d3748;
+      border-radius: 8px;
+      overflow: hidden;
+      background: #1a202c;
+    }
+    canvas {
+      display: block;
+    }
+    #ui-bar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      width: 1000px;
+      padding: 10px 16px;
+      background: #1e2430;
+      border-bottom: 1px solid #2d3748;
+      font-size: 15px;
+    }
+    .stat-box span {
+      font-weight: bold;
+      color: #38bdf8;
+      font-size: 18px;
+      margin-left: 6px;
+    }
+    .stat-box.danger span {
+      color: #f87171;
+    }
+    #controls-hint {
+      width: 1000px;
+      padding: 8px 16px;
+      background: #171c26;
+      color: #94a3b8;
+      font-size: 13px;
+      display: flex;
+      justify-content: space-between;
+      border-top: 1px solid #2d3748;
+    }
+    kbd {
+      background: #2d3748;
+      color: #f8fafc;
+      padding: 2px 6px;
+      border-radius: 4px;
+      font-size: 12px;
+      border: 1px solid #4a5568;
+    }
+    #overlay {
+      position: absolute;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.85);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      z-index: 10;
+    }
+    #overlay.hidden {
+      display: none;
+    }
+    #overlay h1 {
+      font-size: 42px;
+      letter-spacing: 3px;
+      color: #f8fafc;
+      margin-bottom: 10px;
+      text-shadow: 0 4px 12px rgba(0, 0, 0, 0.5);
+    }
+    #overlay p {
+      color: #cbd5e1;
+      margin-bottom: 24px;
+      line-height: 1.6;
+      max-width: 520px;
+    }
+    #final-score {
+      font-size: 28px;
+      color: #fbbf24;
+      font-weight: bold;
+      margin-bottom: 20px;
+    }
+    button {
+      background: #3b82f6;
+      color: white;
+      border: none;
+      padding: 12px 32px;
+      font-size: 18px;
+      font-weight: bold;
+      border-radius: 6px;
+      cursor: pointer;
+      transition: background 0.15s, transform 0.1s;
+    }
+    button:hover {
+      background: #2563eb;
+    }
+    button:active {
+      transform: scale(0.97);
+    }
+  </style>
+</head>
+<body>
+
+<div id="game-wrapper">
+  <div id="ui-bar">
+    <div class="stat-box">SURVIVAL TIME: <span id="time-display">0.00</span>s</div>
+    <div class="stat-box">BEST: <span id="best-display">0.00</span>s</div>
+    <div class="stat-box danger">CHASERS: <span id="enemy-display">1</span></div>
+  </div>
+
+  <canvas id="gameCanvas" width="1000" height="620"></canvas>
+
+  <div id="controls-hint">
+    <div><kbd>A</kbd><kbd>D</kbd> / <kbd>←</kbd><kbd>→</kbd> 移動</div>
+    <div><kbd>W</kbd> / <kbd>↑</kbd> エスカレーターに乗る ・ エレベーター呼出/搭乗</div>
+    <div><kbd>1</kbd>〜<kbd>5</kbd> エレベーター行先階指定</div>
+  </div>
+
+  <div id="overlay">
+    <h1 id="overlay-title">MALL ESCAPE</h1>
+    <p id="overlay-desc">
+      5階建てのビルで鬼から逃げ続けろ。<br>
+      エスカレーターは一度乗ると降りるまで操作不能。<br>
+      呼び出し式エレベーターは到着まで隙ができるが、一気に階層を移動できる。
+    </p>
+    <div id="final-score" class="hidden"></div>
+    <button id="start-btn">START GAME</button>
+  </div>
+</div>
+
+<script>
+(() => {
+  const canvas = document.getElementById('gameCanvas');
+  const ctx = canvas.getContext('2d');
+
+  // UI要素
+  const timeDisplay = document.getElementById('time-display');
+  const bestDisplay = document.getElementById('best-display');
+  const enemyDisplay = document.getElementById('enemy-display');
+  const overlay = document.getElementById('overlay');
+  const overlayTitle = document.getElementById('overlay-title');
+  const overlayDesc = document.getElementById('overlay-desc');
+  const finalScore = document.getElementById('final-score');
+  const startBtn = document.getElementById('start-btn');
+
+  // 定数設定
+  const NUM_FLOORS = 5;
+  const FLOOR_HEIGHT = 110;
+  const BASE_Y = 580; // 1Fの床Y座標
+  const BUILDING_LEFT = 40;
+  const BUILDING_RIGHT = 960;
+
+  // エレベーター設定 (左端に配置)
+  const ELEVATOR_X = 95;
+  const ELEVATOR_WIDTH = 56;
+
+  // エスカレーター配置 (各階ペア: 上りと下り)
+  // 階ごとに少し左右にずらして回遊性を確保
+  const ESCALATOR_SPAN_X = 130;
+  const ESCALATOR_SPEED = 115; // px/sec (直線速度)
+
+  // プレイヤー・敵パラメータ
+  const PLAYER_SPEED = 225;
+  const ENEMY_SPEED = 185;
+  const ENTITY_W = 20;
+  const ENTITY_H = 34;
+
+  // ゲーム状態
+  let gameState = 'MENU'; // MENU, PLAYING, GAMEOVER
+  let survivalTime = 0;
+  let bestTime = parseFloat(localStorage.getItem('mall_escape_best') || '0');
+  bestDisplay.textContent = bestTime.toFixed(2);
+
+  let lastTimestamp = 0;
+  let spawnTimer = 0;
+  let nextSpawnInterval = 9.0;
+
+  // 入力状態
+  const keys = {};
+  window.addEventListener('keydown', (e) => {
+    keys[e.code] = true;
+    if (gameState === 'PLAYING') {
+      handleActionKey(e.code);
+    }
+  });
+  window.addEventListener('keyup', (e) => {
+    keys[e.code] = false;
+  });
+
+  // 床のY座標取得 (floor: 1〜5)
+  function getFloorY(floor) {
+    return BASE_Y - (floor - 1) * FLOOR_HEIGHT;
+  }
+
+  // エスカレーターデータ生成
+  // floor 1->2, 2->3, 3->4, 4->5 の各区間に「上り」と「下り」を1本ずつ配置
+  const escalators = [];
+  function initEscalators() {
+    escalators.length = 0;
+    const layout = [
+      { floor: 1, upStart: 270, downStart: 680 },
+      { floor: 2, upStart: 620, downStart: 230 },
+      { floor: 3, upStart: 300, downStart: 710 },
+      { floor: 4, upStart: 580, downStart: 250 },
+    ];
+
+    layout.forEach((cfg) => {
+      // 上りエスカレーター (floor -> floor + 1)
+      escalators.push({
+        type: 'UP',
+        fromFloor: cfg.floor,
+        toFloor: cfg.floor + 1,
+        startX: cfg.upStart,
+        startY: getFloorY(cfg.floor),
+        endX: cfg.upStart + ESCALATOR_SPAN_X,
+        endY: getFloorY(cfg.floor + 1),
+      });
+      // 下りエスカレーター (floor + 1 -> floor)
+      escalators.push({
+        type: 'DOWN',
+        fromFloor: cfg.floor + 1,
+        toFloor: cfg.floor,
+        startX: cfg.downStart,
+        startY: getFloorY(cfg.floor + 1),
+        endX: cfg.downStart + ESCALATOR_SPAN_X,
+        endY: getFloorY(cfg.floor),
+      });
+    });
+  }
+
+  // エレベーターオブジェクト
+  const elevator = {
+    x: ELEVATOR_X,
+    y: getFloorY(1),
+    currentFloor: 1,
+    targetFloor: 1,
+    state: 'IDLE', // IDLE, MOVING, DOOR_OPEN
+    doorTimer: 0,
+    callQueue: [], // 呼び出し・行先リクエストの配列
+    speed: 170, // px/sec
+
+    reset() {
+      this.currentFloor = 1;
+      this.targetFloor = 1;
+      this.y = getFloorY(1);
+      this.state = 'IDLE';
+      this.doorTimer = 0;
+      this.callQueue = [];
+    },
+
+    requestFloor(floor) {
+      if (floor < 1 || floor > NUM_FLOORS) return;
+      // すでにその階でドアが開いている場合は延長
+      if (this.state === 'DOOR_OPEN' && this.currentFloor === floor) {
+        this.doorTimer = Math.max(this.doorTimer, 1.8);
+        return;
+      }
+      if (this.state === 'IDLE' && this.currentFloor === floor) {
+        this.state = 'DOOR_OPEN';
+        this.doorTimer = 2.2;
+        return;
+      }
+      if (!this.callQueue.includes(floor) && this.targetFloor !== floor) {
+        this.callQueue.push(floor);
+      }
+    },
+
+    update(dt) {
+      if (this.state === 'IDLE') {
+        if (this.callQueue.length > 0) {
+          this.targetFloor = this.callQueue.shift();
+          if (this.targetFloor === this.currentFloor) {
+            this.state = 'DOOR_OPEN';
+            this.doorTimer = 2.2;
+          } else {
+            this.state = 'MOVING';
+          }
+        }
+      } else if (this.state === 'MOVING') {
+        const destY = getFloorY(this.targetFloor);
+        const diff = destY - this.y;
+        const step = this.speed * dt;
+        if (Math.abs(diff) <= step) {
+          this.y = destY;
+          this.currentFloor = this.targetFloor;
+          this.state = 'DOOR_OPEN';
+          this.doorTimer = 2.2;
+        } else {
+          this.y += Math.sign(diff) * step;
+        }
+      } else if (this.state === 'DOOR_OPEN') {
+        this.doorTimer -= dt;
+        if (this.doorTimer <= 0) {
+          if (this.callQueue.length > 0) {
+            this.targetFloor = this.callQueue.shift();
+            this.state = this.targetFloor === this.currentFloor ? 'DOOR_OPEN' : 'MOVING';
+            if (this.state === 'DOOR_OPEN') this.doorTimer = 2.0;
+          } else {
+            this.state = 'IDLE';
+          }
+        }
+      }
+    }
+  };
+
+  // プレイヤー
+  const player = {
+    x: 500,
+    y: getFloorY(1),
+    floor: 1,
+    state: 'WALKING', // WALKING, ESCALATOR, ELEVATOR
+    escObj: null,
+    escProgress: 0,
+    facing: 1,
+
+    reset() {
+      this.x = 500;
+      this.floor = 1;
+      this.y = getFloorY(1);
+      this.state = 'WALKING';
+      this.escObj = null;
+      this.escProgress = 0;
+      this.facing = 1;
+    }
+  };
+
+  // 敵リスト
+  let enemies = [];
+
+  function spawnEnemy() {
+    enemies.push({
+      x: BUILDING_RIGHT - 45,
+      y: getFloorY(1),
+      floor: 1,
+      state: 'WALKING', // WALKING, ESCALATOR, ELEVATOR
+      escObj: null,
+      escProgress: 0,
+      aiTimer: 0,
+      targetGoal: null,
+      elevTargetFloor: null
+    });
+    enemyDisplay.textContent = enemies.length;
+  }
+
+  // アクションキー入力 (W / ArrowUp / 数字キー)
+  function handleActionKey(code) {
+    if (player.state === 'WALKING') {
+      // 1. エレベーターの近くにいるか判定
+      if (Math.abs(player.x - elevator.x) < 34) {
+        if (code === 'KeyW' || code === 'ArrowUp') {
+          if (elevator.state === 'DOOR_OPEN' && elevator.currentFloor === player.floor) {
+            // 乗車する
+            player.state = 'ELEVATOR';
+            player.x = elevator.x;
+          } else {
+            // 呼び出しボタンを押す
+            elevator.requestFloor(player.floor);
+          }
+          return;
+        }
+      }
+
+      // 2. エスカレーターの乗り口にいるか判定
+      if (code === 'KeyW' || code === 'ArrowUp') {
+        for (const esc of escalators) {
+          if (esc.fromFloor === player.floor && Math.abs(player.x - esc.startX) < 28) {
+            player.state = 'ESCALATOR';
+            player.escObj = esc;
+            player.escProgress = 0;
+            player.x = esc.startX;
+            player.y = esc.startY;
+            return;
+          }
+        }
+      }
+    } else if (player.state === 'ELEVATOR') {
+      // エレベーター乗車中の操作
+      const floorKeys = {
+        Digit1: 1, Numpad1: 1,
+        Digit2: 2, Numpad2: 2,
+        Digit3: 3, Numpad3: 3,
+        Digit4: 4, Numpad4: 4,
+        Digit5: 5, Numpad5: 5,
+      };
+      if (floorKeys[code]) {
+        const dest = floorKeys[code];
+        if (dest !== elevator.currentFloor) {
+          elevator.requestFloor(dest);
+          // すぐ出発させるためドアタイマーを短縮
+          if (elevator.state === 'DOOR_OPEN') {
+            elevator.doorTimer = Math.min(elevator.doorTimer, 0.35);
+          }
+        }
+      }
+      // ドアが開いている時に左右移動 or Wで降車
+      if (elevator.state === 'DOOR_OPEN' && (code === 'KeyW' || code === 'ArrowUp')) {
+        player.state = 'WALKING';
+        player.floor = elevator.currentFloor;
+        player.y = getFloorY(player.floor);
+      }
+    }
+  }
+
+  // 最短ルート探索 (BFS) - 鬼のAI用
+  // 現在階・X座標からプレイヤーのいる階・X座標までの次に向かうべきX座標を返す
+  function findBestMoveForEnemy(enemy) {
+    const targetFloor = player.state === 'ESCALATOR' ? player.escObj.toFloor :
+                        player.state === 'ELEVATOR' ? elevator.currentFloor : player.floor;
+    const targetX = player.x;
+
+    // 同じ階にいる場合は直接プレイヤーを追う
+    if (enemy.floor === targetFloor && player.state !== 'ELEVATOR') {
+      return { action: 'CHASE', x: targetX };
+    }
+
+    // BFSで階層移動の最短ルートを探索
+    // ノード: floor (1..5), コスト: 概算移動時間
+    const queue = [{ floor: enemy.floor, x: enemy.x, firstStep: null, cost: 0 }];
+    const visitedCost = {};
+    visitedCost[enemy.floor] = 0;
+
+    let bestPlan = null;
+    let minTotalCost = Infinity;
+
+    while (queue.length > 0) {
+      queue.sort((a, b) => a.cost - b.cost);
+      const curr = queue.shift();
+
+      if (curr.floor === targetFloor) {
+        const finalWalkCost = Math.abs(targetX - curr.x) / ENEMY_SPEED;
+        if (curr.cost + finalWalkCost < minTotalCost) {
+          minTotalCost = curr.cost + finalWalkCost;
+          bestPlan = curr.firstStep || { action: 'CHASE', x: targetX };
+        }
+        continue;
+      }
+
+      // 選択肢1: この階から使えるエスカレーター
+      for (const esc of escalators) {
+        if (esc.fromFloor === curr.floor) {
+          const walkTime = Math.abs(esc.startX - curr.x) / ENEMY_SPEED;
+          const dist = Math.hypot(esc.endX - esc.startX, esc.endY - esc.startY);
+          const rideTime = dist / ESCALATOR_SPEED;
+          const nextCost = curr.cost + walkTime + rideTime;
+
+          if (visitedCost[esc.toFloor] === undefined || nextCost < visitedCost[esc.toFloor] + 1.5) {
+            if (visitedCost[esc.toFloor] === undefined || nextCost < visitedCost[esc.toFloor]) {
+              visitedCost[esc.toFloor] = nextCost;
+            }
+            queue.push({
+              floor: esc.toFloor,
+              x: esc.endX,
+              firstStep: curr.firstStep || { action: 'USE_ESCALATOR', esc: esc, x: esc.startX },
+              cost: nextCost
+            });
+          }
+        }
+      }
+
+      // 選択肢2: エレベーター (現在この階にドアが開いている、または呼び出し可能)
+      const walkToElev = Math.abs(elevator.x - curr.x) / ENEMY_SPEED;
+      const elevWait = (elevator.state === 'DOOR_OPEN' && elevator.currentFloor === curr.floor)
+        ? 0.2
+        : (Math.abs(elevator.currentFloor - curr.floor) * FLOOR_HEIGHT) / elevator.speed + 2.5;
+      const elevTravel = (Math.abs(targetFloor - curr.floor) * FLOOR_HEIGHT) / elevator.speed;
+      const elevTotalCost = curr.cost + walkToElev + elevWait + elevTravel;
+
+      if (elevTotalCost < minTotalCost) {
+        // 敵がエレベーターを使うのは、エスカレーターより明確に早い時か、プレイヤーがエレベーターに乗った時
+        minTotalCost = elevTotalCost;
+        bestPlan = curr.firstStep || { action: 'USE_ELEVATOR', x: elevator.x, destFloor: targetFloor };
+      }
+    }
+
+    return bestPlan || { action: 'CHASE', x: targetX };
+  }
+
+  // 更新処理
+  function update(dt) {
+    if (gameState !== 'PLAYING') return;
+
+    survivalTime += dt;
+    timeDisplay.textContent = survivalTime.toFixed(2);
+
+    // 敵のスポーン管理 (時間経過で出現間隔が少しずつ短くなる)
+    spawnTimer += dt;
+    if (spawnTimer >= nextSpawnInterval) {
+      spawnTimer = 0;
+      spawnEnemy();
+      nextSpawnInterval = Math.max(4.5, 9.5 - enemies.length * 0.6);
+    }
+
+    // エレベーター更新
+    elevator.update(dt);
+
+    // プレイヤー更新
+    updatePlayer(dt);
+
+    // 敵更新
+    for (const enemy of enemies) {
+      updateEnemy(enemy, dt);
+
+      // 当たり判定 (同じ状態・近い座標ならゲームオーバー)
+      if (player.state !== 'ELEVATOR' && enemy.state !== 'ELEVATOR') {
+        const dx = Math.abs(player.x - enemy.x);
+        const dy = Math.abs(player.y - enemy.y);
+        if (dx < ENTITY_W * 0.75 && dy < ENTITY_H * 0.75) {
+          triggerGameOver();
+          return;
+        }
+      } else if (player.state === 'ELEVATOR' && enemy.state === 'ELEVATOR') {
+        // 同じエレベーターに同乗したら即アウト
+        triggerGameOver();
+        return;
+      }
+    }
+  }
+
+  function updatePlayer(dt) {
+    if (player.state === 'WALKING') {
+      let moveDir = 0;
+      if (keys['KeyA'] || keys['ArrowLeft']) moveDir -= 1;
+      if (keys['KeyD'] || keys['ArrowRight']) moveDir += 1;
+
+      if (moveDir !== 0) {
+        player.facing = moveDir;
+        player.x += moveDir * PLAYER_SPEED * dt;
+        player.x = Math.max(BUILDING_LEFT + 15, Math.min(BUILDING_RIGHT - 15, player.x));
+      }
+      player.y = getFloorY(player.floor);
+
+    } else if (player.state === 'ESCALATOR') {
+      // エスカレーター乗車中（逆走・加速不可の一定速度移動）
+      const esc = player.escObj;
+      const dist = Math.hypot(esc.endX - esc.startX, esc.endY - esc.startY);
+      player.escProgress += (ESCALATOR_SPEED * dt) / dist;
+
+      if (player.escProgress >= 1) {
+        player.x = esc.endX;
+        player.y = esc.endY;
+        player.floor = esc.toFloor;
+        player.state = 'WALKING';
+        player.escObj = null;
+      } else {
+        player.x = esc.startX + (esc.endX - esc.startX) * player.escProgress;
+        player.y = esc.startY + (esc.endY - esc.startY) * player.escProgress;
+      }
+
+    } else if (player.state === 'ELEVATOR') {
+      player.x = elevator.x;
+      player.y = elevator.y;
+      player.floor = elevator.currentFloor;
+
+      // ドアが開いている状態で左右キーを押したら降車
+      if (elevator.state === 'DOOR_OPEN') {
+        if (keys['KeyA'] || keys['ArrowLeft']) {
+          player.state = 'WALKING';
+          player.x = elevator.x - 24;
+        } else if (keys['KeyD'] || keys['ArrowRight']) {
+          player.state = 'WALKING';
+          player.x = elevator.x + 24;
+        }
+      }
+    }
+  }
+
+  function updateEnemy(enemy, dt) {
+    if (enemy.state === 'WALKING') {
+      enemy.aiTimer -= dt;
+      if (enemy.aiTimer <= 0 || !enemy.targetGoal) {
+        enemy.aiTimer = 0.25; // 0.25秒ごとにルート再評価
+        enemy.targetGoal = findBestMoveForEnemy(enemy);
+      }
+
+      const goal = enemy.targetGoal;
+      const diffX = goal.x - enemy.x;
+
+      if (Math.abs(diffX) > 6) {
+        enemy.x += Math.sign(diffX) * ENEMY_SPEED * dt;
+        enemy.x = Math.max(BUILDING_LEFT + 15, Math.min(BUILDING_RIGHT - 15, enemy.x));
+      } else {
+        // 目標地点に到達した際のアクション
+        if (goal.action === 'USE_ESCALATOR' && goal.esc.fromFloor === enemy.floor) {
+          enemy.state = 'ESCALATOR';
+          enemy.escObj = goal.esc;
+          enemy.escProgress = 0;
+          enemy.x = goal.esc.startX;
+          enemy.y = goal.esc.startY;
+        } else if (goal.action === 'USE_ELEVATOR') {
+          if (elevator.state === 'DOOR_OPEN' && elevator.currentFloor === enemy.floor) {
+            enemy.state = 'ELEVATOR';
+            enemy.x = elevator.x;
+            enemy.elevTargetFloor = goal.destFloor;
+            elevator.requestFloor(goal.destFloor);
+          } else {
+            elevator.requestFloor(enemy.floor);
+          }
+        }
+      }
+      enemy.y = getFloorY(enemy.floor);
+
+    } else if (enemy.state === 'ESCALATOR') {
+      const esc = enemy.escObj;
+      const dist = Math.hypot(esc.endX - esc.startX, esc.endY - esc.startY);
+      enemy.escProgress += (ESCALATOR_SPEED * dt) / dist;
+
+      if (enemy.escProgress >= 1) {
+        enemy.x = esc.endX;
+        enemy.y = esc.endY;
+        enemy.floor = esc.toFloor;
+        enemy.state = 'WALKING';
+        enemy.escObj = null;
+        enemy.targetGoal = null;
+      } else {
+        enemy.x = esc.startX + (esc.endX - esc.startX) * enemy.escProgress;
+        enemy.y = esc.startY + (esc.endY - esc.startY) * enemy.escProgress;
+      }
+
+    } else if (enemy.state === 'ELEVATOR') {
+      enemy.x = elevator.x;
+      enemy.y = elevator.y;
+      enemy.floor = elevator.currentFloor;
+
+      // 目的階、またはプレイヤーがいる階に到着してドアが開いたら降りる
+      if (elevator.state === 'DOOR_OPEN') {
+        const playerFloor = player.state === 'ESCALATOR' ? player.escObj.toFloor : player.floor;
+        if (elevator.currentFloor === enemy.elevTargetFloor || elevator.currentFloor === playerFloor) {
+          enemy.state = 'WALKING';
+          enemy.x = elevator.x + 25;
+          enemy.targetGoal = null;
+        } else {
+          // まだ目的階でなければ再リクエスト
+          elevator.requestFloor(enemy.elevTargetFloor);
+        }
+      }
+    }
+  }
+
+  function triggerGameOver() {
+    gameState = 'GAMEOVER';
+    if (survivalTime > bestTime) {
+      bestTime = survivalTime;
+      localStorage.setItem('mall_escape_best', bestTime.toFixed(2));
+      bestDisplay.textContent = bestTime.toFixed(2);
+    }
+    overlayTitle.textContent = 'CAUGHT!';
+    overlayDesc.textContent = '鬼に捕まってしまった…';
+    finalScore.textContent = `生存タイム: ${survivalTime.toFixed(2)} 秒`;
+    finalScore.classList.remove('hidden');
+    startBtn.textContent = 'RETRY';
+    overlay.classList.remove('hidden');
+  }
+
+  function startGame() {
+    initEscalators();
+    elevator.reset();
+    player.reset();
+    enemies = [];
+    survivalTime = 0;
+    spawnTimer = 0;
+    nextSpawnInterval = 8.0;
+
+    // 初期の鬼を1体スポーン
+    spawnEnemy();
+
+    overlay.classList.add('hidden');
+    gameState = 'PLAYING';
+    lastTimestamp = performance.now();
+  }
+
+  startBtn.addEventListener('click', startGame);
+
+  // 描画処理
+  function draw() {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+    // ビル背景
+    ctx.fillStyle = '#181e29';
+    ctx.fillRect(BUILDING_LEFT, getFloorY(NUM_FLOORS) - 85, BUILDING_RIGHT - BUILDING_LEFT, BASE_Y - (getFloorY(NUM_FLOORS) - 85));
+
+    // エレベーターシャフト
+    ctx.fillStyle = '#0f131a';
+    ctx.fillRect(ELEVATOR_X - ELEVATOR_WIDTH / 2, getFloorY(NUM_FLOORS) - 80, ELEVATOR_WIDTH, BASE_Y - (getFloorY(NUM_FLOORS) - 80));
+    ctx.strokeStyle = '#334155';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(ELEVATOR_X - ELEVATOR_WIDTH / 2, getFloorY(NUM_FLOORS) - 80, ELEVATOR_WIDTH, BASE_Y - (getFloorY(NUM_FLOORS) - 80));
+
+    // 各階の床と階層ラベル
+    for (let f = 1; f <= NUM_FLOORS; f++) {
+      const y = getFloorY(f);
+
+      // 床ライン
+      ctx.strokeStyle = '#475569';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(BUILDING_LEFT, y);
+      ctx.lineTo(BUILDING_RIGHT, y);
+      ctx.stroke();
+
+      // 階数表示
+      ctx.fillStyle = 'rgba(148, 163, 184, 0.25)';
+      ctx.font = 'bold 28px sans-serif';
+      ctx.fillText(`${f}F`, BUILDING_RIGHT - 55, y - 15);
+
+      // エレベーター呼び出しランプ表示
+      const isCalled = elevator.callQueue.includes(f) || (elevator.state === 'MOVING' && elevator.targetFloor === f);
+      ctx.fillStyle = isCalled ? '#f59e0b' : '#334155';
+      ctx.beginPath();
+      ctx.arc(ELEVATOR_X + ELEVATOR_WIDTH / 2 + 12, y - 35, 5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // 1F入口 (鬼のスポーン地点)
+    const f1Y = getFloorY(1);
+    ctx.fillStyle = '#7f1d1d';
+    ctx.fillRect(BUILDING_RIGHT - 55, f1Y - 56, 42, 56);
+    ctx.strokeStyle = '#ef4444';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(BUILDING_RIGHT - 55, f1Y - 56, 42, 56);
+    ctx.fillStyle = '#fca5a5';
+    ctx.font = 'bold 10px sans-serif';
+    ctx.fillText('SPAWN', BUILDING_RIGHT - 51, f1Y - 62);
+
+    // エスカレーター描画
+    const beltOffset = (performance.now() / 1000) * ESCALATOR_SPEED;
+    for (const esc of escalators) {
+      const isUp = esc.type === 'UP';
+      ctx.strokeStyle = isUp ? '#0284c7' : '#d97706';
+      ctx.lineWidth = 8;
+      ctx.beginPath();
+      ctx.moveTo(esc.startX, esc.startY);
+      ctx.lineTo(esc.endX, esc.endY);
+      ctx.stroke();
+
+      // 動くステップ表現 (破線アニメーション)
+      ctx.save();
+      ctx.strokeStyle = isUp ? '#7dd3fc' : '#fcd34d';
+      ctx.lineWidth = 3;
+      ctx.setLineDash([8, 12]);
+      ctx.lineDashOffset = -beltOffset;
+      ctx.beginPath();
+      ctx.moveTo(esc.startX, esc.startY);
+      ctx.lineTo(esc.endX, esc.endY);
+      ctx.stroke();
+      ctx.restore();
+
+      // 乗り口インジケーター
+      ctx.fillStyle = isUp ? '#38bdf8' : '#fbbf24';
+      ctx.font = 'bold 11px sans-serif';
+      ctx.fillText(isUp ? '▲UP' : '▼DN', esc.startX - 14, esc.startY - 12);
+    }
+
+    // エレベーター本体描画
+    const elevTop = elevator.y - 52;
+    ctx.fillStyle = elevator.state === 'DOOR_OPEN' ? '#1e3a8a' : '#334155';
+    ctx.fillRect(ELEVATOR_X - ELEVATOR_WIDTH / 2 + 3, elevTop, ELEVATOR_WIDTH - 6, 52);
+    ctx.strokeStyle = elevator.state === 'DOOR_OPEN' ? '#60a5fa' : '#94a3b8';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(ELEVATOR_X - ELEVATOR_WIDTH / 2 + 3, elevTop, ELEVATOR_WIDTH - 6, 52);
+
+    // エレベーター状態テキスト
+    ctx.fillStyle = '#f8fafc';
+    ctx.font = 'bold 11px sans-serif';
+    ctx.textAlign = 'center';
+    if (elevator.state === 'DOOR_OPEN') {
+      ctx.fillText('OPEN', ELEVATOR_X, elevTop - 5);
+    } else if (elevator.state === 'MOVING') {
+      ctx.fillText(`→${elevator.targetFloor}F`, ELEVATOR_X, elevTop - 5);
+    }
+    ctx.textAlign = 'left';
+
+    // プレイヤー描画
+    drawCharacter(player.x, player.y, '#38bdf8', '#0284c7', 'YOU');
+
+    // エレベーター乗車中の操作ガイドを頭上に表示
+    if (player.state === 'ELEVATOR') {
+      ctx.fillStyle = '#fef08a';
+      ctx.font = 'bold 12px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('[1-5]階選択 / [←→]降りる', player.x, player.y - 62);
+      ctx.textAlign = 'left';
+    } else if (player.state === 'WALKING') {
+      // アクション可能なギミックの近くにいたら [W] ヒント表示
+      const nearElev = Math.abs(player.x - elevator.x) < 34;
+      const nearEsc = escalators.some(e => e.fromFloor === player.floor && Math.abs(player.x - e.startX) < 28);
+      if (nearElev || nearEsc) {
+        ctx.fillStyle = '#a7f3d0';
+        ctx.font = 'bold 12px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('[W / ↑]', player.x, player.y - 44);
+        ctx.textAlign = 'left';
+      }
+    }
+
+    // 敵描画
+    for (const enemy of enemies) {
+      drawCharacter(enemy.x, enemy.y, '#ef4444', '#991b1b', '鬼');
+    }
+  }
+
+  function drawCharacter(x, y, fillColor, strokeColor, label) {
+    // 体
+    ctx.fillStyle = fillColor;
+    ctx.strokeStyle = strokeColor;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(x - ENTITY_W / 2, y - ENTITY_H, ENTITY_W, ENTITY_H, 4);
+    ctx.fill();
+    ctx.stroke();
+
+    // ラベル
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 10px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(label, x, y - ENTITY_H - 4);
+    ctx.textAlign = 'left';
+  }
+
+  // メインループ
+  function gameLoop(timestamp) {
+    const dt = Math.min((timestamp - lastTimestamp) / 1000, 0.1);
+    lastTimestamp = timestamp;
+
+    update(dt);
+    draw();
+
+    requestAnimationFrame(gameLoop);
+  }
+
+  // 初期描画開始
+  initEscalators();
+  requestAnimationFrame((ts) => {
+    lastTimestamp = ts;
+    gameLoop(ts);
+  });
+})();
+</script>
+</body>
+</html>
