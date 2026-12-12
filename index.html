@@ -136,7 +136,7 @@
   <div id="ui-bar">
     <div class="stat-box">SURVIVAL TIME: <span id="time-display">0.00</span>s</div>
     <div class="stat-box best">BEST: <span id="best-display">0.00</span>s</div>
-    <div class="stat-box danger">CHASERS: <span id="enemy-display">1</span></div>
+    <div class="stat-box danger">CHASERS: <span id="enemy-display">0</span></div>
   </div>
 
   <canvas id="gameCanvas" width="1040" height="620"></canvas>
@@ -187,8 +187,9 @@
   const ELEVATOR_X_LEFT = 92;
   const ELEVATOR_X_RIGHT = 948;
 
-  // 1F入口(鬼スポーン位置)
+  // 1F入口(鬼スポーンゲート＆奥行き演出位置)
   const SPAWN_X = 872;
+  const GATE_DEPTH_W = 54; // ゲート奥行き通路の幅（立ち入り不可の薄暗い奥行き）
 
   // エスカレーター速度
   const ESCALATOR_SPEED = 78; // px/sec
@@ -200,7 +201,8 @@
   const ENTITY_H = 34;
 
   // ゲーム状態
-  let gameState = 'MENU'; // MENU, PLAYING, GAMEOVER
+  let gameState = 'MENU'; // MENU, COUNTDOWN, PLAYING, GAMEOVER
+  let countdownTimer = 0; // 3.0 -> 0.0 (3, 2, 1, START!)
   let survivalTime = 0;
   let bestTime = parseFloat(localStorage.getItem('mall_escape_best') || '0');
   bestDisplay.textContent = bestTime.toFixed(2);
@@ -404,11 +406,13 @@
   let enemies = [];
 
   function spawnEnemy() {
+    // ゲートの奥行き（SPAWN_X + 34）に出現し、手前（SPAWN_X）へ歩いてステージに出る
     enemies.push({
-      x: SPAWN_X,
-      y: getFloorY(1),
+      x: SPAWN_X + 34,
+      y: getFloorY(1) - 6,
       floor: 1,
-      state: 'WALKING',
+      state: 'ENTERING', // ENTERING -> WALKING
+      enterProgress: 0, // 0.0(奥行き最奥) -> 1.0(ゲート手前ステージ合流)
       escObj: null,
       escProgress: 0,
       elevObj: null,
@@ -567,6 +571,16 @@
   }
 
   function update(dt) {
+    if (gameState === 'COUNTDOWN') {
+      countdownTimer -= dt;
+      // 3, 2, 1, START! を表示し終えたら PLAYING へ移行
+      if (countdownTimer <= -0.65) {
+        gameState = 'PLAYING';
+        spawnEnemy(); // カウントダウン終了と同時に最初の鬼が奥行きから登場
+      }
+      return;
+    }
+
     if (gameState !== 'PLAYING') return;
 
     survivalTime += dt;
@@ -592,7 +606,8 @@
     for (const enemy of enemies) {
       updateEnemy(enemy, dt);
 
-      if (enemy.state === 'ESCALATOR' || player.state === 'ESCALATOR') {
+      // 奥行き出現中、またはエスカレーター乗車中は接触セーフ
+      if (enemy.state === 'ENTERING' || enemy.state === 'ESCALATOR' || player.state === 'ESCALATOR') {
         continue;
       }
 
@@ -621,7 +636,8 @@
       if (moveDir !== 0) {
         player.facing = moveDir;
         player.x += moveDir * PLAYER_SPEED * dt;
-        player.x = Math.max(BUILDING_LEFT + 15, Math.min(BUILDING_RIGHT - 15, player.x));
+        // ゲートの奥行き通路には入れない（手前のステージ境界まで）
+        player.x = Math.max(BUILDING_LEFT + 15, Math.min(SPAWN_X - 18, player.x));
       }
       player.y = getFloorY(player.floor);
 
@@ -662,6 +678,21 @@
   }
 
   function updateEnemy(enemy, dt) {
+    if (enemy.state === 'ENTERING') {
+      // 奥行き（SPAWN_X + 34, y - 6）からゲート手前（SPAWN_X, y）へ歩いて出てくる
+      enemy.enterProgress += dt * 0.95; // 約1.05秒かけて奥行きから登場
+      const p = Math.min(1, enemy.enterProgress);
+      enemy.x = (SPAWN_X + 34) + (SPAWN_X - (SPAWN_X + 34)) * p;
+      enemy.y = (getFloorY(1) - 6) + 6 * p;
+
+      if (p >= 1) {
+        enemy.x = SPAWN_X;
+        enemy.y = getFloorY(1);
+        enemy.state = 'WALKING';
+      }
+      return;
+    }
+
     if (enemy.state === 'WALKING') {
       enemy.aiTimer -= dt;
       if (enemy.aiTimer <= 0 || !enemy.targetGoal) {
@@ -674,7 +705,8 @@
 
       if (Math.abs(diffX) > 6) {
         enemy.x += Math.sign(diffX) * ENEMY_SPEED * dt;
-        enemy.x = Math.max(BUILDING_LEFT + 15, Math.min(BUILDING_RIGHT - 15, enemy.x));
+        // 通常の鬼もゲートの奥行き通路へは戻らない
+        enemy.x = Math.max(BUILDING_LEFT + 15, Math.min(SPAWN_X - 8, enemy.x));
       } else {
         if (goal.action === 'USE_ESCALATOR' && goal.esc.fromFloor === enemy.floor) {
           enemy.state = 'ESCALATOR';
@@ -763,13 +795,13 @@
     survivalTime = 0;
     uiUpdateAccum = 0;
     spawnTimer = 0;
-    nextSpawnInterval = 8.0;
+    nextSpawnInterval = 9.0;
     timeDisplay.textContent = '0.00';
-
-    spawnEnemy();
+    enemyDisplay.textContent = '0';
 
     overlay.classList.add('hidden');
-    gameState = 'PLAYING';
+    countdownTimer = 3.0;
+    gameState = 'COUNTDOWN';
     lastTimestamp = performance.now();
   }
 
@@ -799,7 +831,7 @@
       bctx.fillRect(px - 8, topY, 16, totalH);
     }
 
-    // 天窓からの自然光（初回のみ生成してキャッシュ）
+    // 天窓からの自然光
     for (let i = 0; i < 4; i++) {
       const rx = 240 + i * 195;
       const rayGrad = bctx.createLinearGradient(rx, topY, rx + 70, BASE_Y);
@@ -816,7 +848,7 @@
     }
   }
 
-  // エスカレーター描画（手すりアーチ修正＆ステップ描画のバッチ化）
+  // エスカレーター描画
   function drawEscalatorUnit(esc, beltOffset) {
     const isUp = esc.type === 'UP';
     const dx = esc.endX - esc.startX;
@@ -825,7 +857,6 @@
     const ux = dx / len;
     const uy = dy / len;
 
-    // 画面上向きの法線ベクトル
     let nx = -uy;
     let ny = ux;
     if (ny > 0) {
@@ -861,7 +892,7 @@
     ctx.closePath();
     ctx.fill();
 
-    // 3. 踏み板（ステップ段差）＋ 先端黄色ライン（1パスにまとめて高速化）
+    // 3. 踏み板＋先端黄色ライン
     const stepSpacing = 12;
     const phase = ((beltOffset % stepSpacing) + stepSpacing) % stepSpacing;
     const numSteps = Math.floor(len / stepSpacing);
@@ -884,7 +915,6 @@
     ctx.fill();
     ctx.stroke();
 
-    // 黄色い先端ラインをまとめて描画
     if (yellowSteps.length > 0) {
       ctx.strokeStyle = '#facc15';
       ctx.lineWidth = 2;
@@ -897,19 +927,17 @@
       ctx.stroke();
     }
 
-    // 4. アーチ型ハンドレール（始点・終点の床面へきれいに折り返す曲線）
+    // 4. アーチ型ハンドレール
     const sTopX = esc.startX + nx * glassHeight;
     const sTopY = esc.startY + ny * glassHeight;
     const eTopX = esc.endX + nx * glassHeight;
     const eTopY = esc.endY + ny * glassHeight;
 
-    // 始点側：床面(startX - ux*7, startY - 3)から立ち上がりガラス上端(sTopX, sTopY)へカーブ
     const sFootX = esc.startX - ux * 7;
     const sFootY = esc.startY - 3;
     const sElbowX = sFootX + nx * glassHeight * 0.85;
     const sElbowY = sFootY + ny * glassHeight * 0.85;
 
-    // 終点側：ガラス上端(eTopX, eTopY)から床面(endX + ux*7, endY - 3)へカーブ
     const eFootX = esc.endX + ux * 7;
     const eFootY = esc.endY - 3;
     const eElbowX = eFootX + nx * glassHeight * 0.85;
@@ -926,7 +954,6 @@
     ctx.quadraticCurveTo(eElbowX, eElbowY, eFootX, eFootY);
     ctx.stroke();
 
-    // 手すり上辺のハイライト
     ctx.strokeStyle = handrailHighlight;
     ctx.lineWidth = 1.1;
     ctx.beginPath();
@@ -934,7 +961,6 @@
     ctx.lineTo(eTopX, eTopY);
     ctx.stroke();
 
-    // 床面の手すり吸い込み口
     ctx.fillStyle = '#334155';
     ctx.fillRect(sFootX - 3, esc.startY - 5, 6, 5);
     ctx.fillRect(eFootX - 3, esc.endY - 5, 6, 5);
@@ -945,6 +971,57 @@
     ctx.font = 'bold 10px sans-serif';
     ctx.textAlign = 'center';
     ctx.fillText(isUp ? '▲UP' : '▼DN', esc.startX, badgeY);
+    ctx.textAlign = 'left';
+  }
+
+  // 1Fゲートの「立ち入り不可の薄暗い奥行き通路」描画
+  function drawSpawnGateWithDepth() {
+    const f1Y = getFloorY(1);
+    const depthLeft = SPAWN_X + 6;
+    const depthTop = f1Y - 62;
+    const depthH = 56;
+
+    // 1. 薄暗く透けた奥行き通路（入れない空間であることを視覚化）
+    ctx.fillStyle = 'rgba(71, 85, 105, 0.24)';
+    ctx.fillRect(depthLeft, depthTop, GATE_DEPTH_W, depthH);
+
+    // 奥行き床の斜めグリッド線（遠近感）
+    ctx.strokeStyle = 'rgba(51, 65, 85, 0.28)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(depthLeft, f1Y);
+    ctx.lineTo(depthLeft + GATE_DEPTH_W, f1Y - 6);
+    ctx.moveTo(depthLeft + 18, f1Y);
+    ctx.lineTo(depthLeft + 18, f1Y - 6);
+    ctx.moveTo(depthLeft + 36, f1Y);
+    ctx.lineTo(depthLeft + 36, f1Y - 6);
+    ctx.stroke();
+
+    // 立ち入り禁止を示す控えめな斜線ハッチ
+    ctx.strokeStyle = 'rgba(100, 116, 139, 0.22)';
+    ctx.beginPath();
+    for (let x = depthLeft + 8; x < depthLeft + GATE_DEPTH_W; x += 12) {
+      ctx.moveTo(x, depthTop + 6);
+      ctx.lineTo(x + 8, f1Y - 10);
+    }
+    ctx.stroke();
+
+    // 2. ステージ側のゲート枠（手前入口）
+    ctx.fillStyle = 'rgba(254, 205, 211, 0.45)';
+    ctx.fillRect(SPAWN_X - 18, f1Y - 58, 24, 58);
+    ctx.strokeStyle = '#e11d48';
+    ctx.lineWidth = 2.5;
+    ctx.strokeRect(SPAWN_X - 18, f1Y - 58, 24, 58);
+
+    // ゲート上部のラベル
+    ctx.fillStyle = '#be123c';
+    ctx.font = 'bold 10px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('GATE', SPAWN_X - 6, f1Y - 64);
+
+    ctx.fillStyle = 'rgba(51, 65, 85, 0.6)';
+    ctx.font = 'bold 9px sans-serif';
+    ctx.fillText('DEPTH', depthLeft + GATE_DEPTH_W / 2, depthTop - 4);
     ctx.textAlign = 'left';
   }
 
@@ -1020,18 +1097,8 @@
       }
     }
 
-    // 1F入口 (鬼のスポーンゲート)
-    const f1Y = getFloorY(1);
-    ctx.fillStyle = '#fecdd3';
-    ctx.fillRect(SPAWN_X - 22, f1Y - 58, 44, 58);
-    ctx.strokeStyle = '#e11d48';
-    ctx.lineWidth = 2.5;
-    ctx.strokeRect(SPAWN_X - 22, f1Y - 58, 44, 58);
-    ctx.fillStyle = '#be123c';
-    ctx.font = 'bold 10px sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillText('GATE', SPAWN_X, f1Y - 64);
-    ctx.textAlign = 'left';
+    // 1Fゲート（奥行き通路＋手前入口）
+    drawSpawnGateWithDepth();
 
     // 立体エスカレーター描画
     const beltOffset = (performance.now() / 1000) * ESCALATOR_SPEED;
@@ -1082,64 +1149,128 @@
     }
 
     // プレイヤー描画
-    drawCharacter(player.x, player.y, '#0284c7', '#0369a1', 'YOU');
+    drawCharacter(player.x, player.y, '#0284c7', '#0369a1', 'YOU', 1, 1);
 
     // 操作ガイド表示
-    if (player.state === 'ELEVATOR' && player.elevObj) {
-      ctx.fillStyle = '#0369a1';
-      ctx.font = 'bold 12px sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillText('[1-5]階選択 / [←→]降りる', player.x, player.y - 68);
-      ctx.textAlign = 'left';
-    } else if (player.state === 'WALKING') {
-      const nearElev = elevators.some((e) => Math.abs(player.x - e.x) < 34);
-      const escList = getEscalatorsAtPlayer();
-      if (nearElev) {
-        ctx.fillStyle = '#292524';
+    if (gameState === 'PLAYING') {
+      if (player.state === 'ELEVATOR' && player.elevObj) {
+        ctx.fillStyle = '#0369a1';
         ctx.font = 'bold 12px sans-serif';
         ctx.textAlign = 'center';
-        ctx.fillText('[W / ↑]', player.x, player.y - 45);
+        ctx.fillText('[1-5]階選択 / [←→]降りる', player.x, player.y - 68);
         ctx.textAlign = 'left';
-      } else if (escList.length > 0) {
-        const hasUp = escList.some((e) => e.type === 'UP');
-        const hasDown = escList.some((e) => e.type === 'DOWN');
-        const hint = hasUp && hasDown ? '[W]上 / [S]下' : '[W / ↑]';
-        ctx.fillStyle = '#292524';
-        ctx.font = 'bold 12px sans-serif';
-        ctx.textAlign = 'center';
-        ctx.fillText(hint, player.x, player.y - 45);
-        ctx.textAlign = 'left';
+      } else if (player.state === 'WALKING') {
+        const nearElev = elevators.some((e) => Math.abs(player.x - e.x) < 34);
+        const escList = getEscalatorsAtPlayer();
+        if (nearElev) {
+          ctx.fillStyle = '#292524';
+          ctx.font = 'bold 12px sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillText('[W / ↑]', player.x, player.y - 45);
+          ctx.textAlign = 'left';
+        } else if (escList.length > 0) {
+          const hasUp = escList.some((e) => e.type === 'UP');
+          const hasDown = escList.some((e) => e.type === 'DOWN');
+          const hint = hasUp && hasDown ? '[W]上 / [S]下' : '[W / ↑]';
+          ctx.fillStyle = '#292524';
+          ctx.font = 'bold 12px sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillText(hint, player.x, player.y - 45);
+          ctx.textAlign = 'left';
+        }
       }
     }
 
-    // 敵描画
+    // 敵描画（奥行き登場中は薄く・少し小さくして奥行き感を演出）
     for (const enemy of enemies) {
-      const isRidingEsc = enemy.state === 'ESCALATOR';
-      ctx.save();
-      if (isRidingEsc) ctx.globalAlpha = 0.6;
-      drawCharacter(enemy.x, enemy.y, '#e11d48', '#881337', '鬼');
-      ctx.restore();
+      if (enemy.state === 'ENTERING') {
+        const p = Math.min(1, enemy.enterProgress);
+        const alpha = 0.35 + p * 0.65;
+        const scale = 0.8 + p * 0.2;
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        drawCharacter(enemy.x, enemy.y, '#e11d48', '#881337', '鬼', scale);
+        ctx.restore();
+      } else {
+        const isRidingEsc = enemy.state === 'ESCALATOR';
+        ctx.save();
+        if (isRidingEsc) ctx.globalAlpha = 0.6;
+        drawCharacter(enemy.x, enemy.y, '#e11d48', '#881337', '鬼', 1);
+        ctx.restore();
+      }
+    }
+
+    // カウントダウン演出（3, 2, 1, START!）
+    if (gameState === 'COUNTDOWN') {
+      drawCountdownOverlay();
     }
   }
 
-  function drawCharacter(x, y, fillColor, strokeColor, label) {
+  function drawCountdownOverlay() {
+    ctx.save();
+    ctx.fillStyle = 'rgba(28, 25, 23, 0.22)';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    let label = '';
+    let color = '#0369a1';
+    let popScale = 1;
+
+    if (countdownTimer > 2.0) {
+      label = '3';
+      const frac = 1 - (countdownTimer - 2.0);
+      popScale = 0.8 + Math.sin(Math.min(1, frac) * Math.PI) * 0.35;
+    } else if (countdownTimer > 1.0) {
+      label = '2';
+      const frac = 1 - (countdownTimer - 1.0);
+      popScale = 0.8 + Math.sin(Math.min(1, frac) * Math.PI) * 0.35;
+    } else if (countdownTimer > 0.0) {
+      label = '1';
+      const frac = 1 - countdownTimer;
+      popScale = 0.8 + Math.sin(Math.min(1, frac) * Math.PI) * 0.35;
+    } else {
+      label = 'START!';
+      color = '#dc2626';
+      const frac = Math.min(1, Math.abs(countdownTimer) / 0.65);
+      popScale = 0.9 + frac * 0.25;
+    }
+
+    ctx.translate(canvas.width / 2, canvas.height / 2 - 15);
+    ctx.scale(popScale, popScale);
+
+    ctx.font = '900 128px "Segoe UI", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+
+    ctx.lineWidth = 14;
+    ctx.strokeStyle = 'rgba(255, 252, 247, 0.95)';
+    ctx.strokeText(label, 0, 0);
+
+    ctx.fillStyle = color;
+    ctx.fillText(label, 0, 0);
+    ctx.restore();
+  }
+
+  function drawCharacter(x, y, fillColor, strokeColor, label, scale = 1) {
+    const w = ENTITY_W * scale;
+    const h = ENTITY_H * scale;
+
     ctx.fillStyle = 'rgba(28, 25, 23, 0.16)';
     ctx.beginPath();
-    ctx.ellipse(x, y + 1, ENTITY_W * 0.55, 3, 0, 0, Math.PI * 2);
+    ctx.ellipse(x, y + 1, w * 0.55, 3 * scale, 0, 0, Math.PI * 2);
     ctx.fill();
 
     ctx.fillStyle = fillColor;
     ctx.strokeStyle = strokeColor;
     ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.roundRect(x - ENTITY_W / 2, y - ENTITY_H, ENTITY_W, ENTITY_H, 5);
+    ctx.roundRect(x - w / 2, y - h, w, h, 5 * scale);
     ctx.fill();
     ctx.stroke();
 
     ctx.fillStyle = '#1c1917';
-    ctx.font = 'bold 10px sans-serif';
+    ctx.font = `bold ${Math.round(10 * scale)}px sans-serif`;
     ctx.textAlign = 'center';
-    ctx.fillText(label, x, y - ENTITY_H - 4);
+    ctx.fillText(label, x, y - h - 4 * scale);
     ctx.textAlign = 'left';
   }
 
