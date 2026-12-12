@@ -12,8 +12,8 @@
       user-select: none;
     }
     body {
-      background: linear-gradient(180deg, #5eead4 0%, #99f6e4 50%, #ccfbf1 100%);
-      color: #0f172a;
+      background: linear-gradient(180deg, #c7d2fe 0%, #e0e7ff 52%, #f5f3ff 100%);
+      color: #1e293b;
       font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
       display: flex;
       flex-direction: column;
@@ -24,11 +24,11 @@
     }
     #game-wrapper {
       position: relative;
-      box-shadow: 0 22px 55px rgba(13, 148, 136, 0.25), 0 4px 16px rgba(15, 23, 42, 0.14);
-      border: 2px solid rgba(255, 255, 255, 0.75);
+      box-shadow: 0 22px 55px rgba(79, 70, 229, 0.16), 0 4px 16px rgba(15, 23, 42, 0.12);
+      border: 2px solid rgba(255, 255, 255, 0.85);
       border-radius: 12px;
       overflow: hidden;
-      background: #e6f4f1;
+      background: #eef2ff;
     }
     canvas {
       display: block;
@@ -39,33 +39,33 @@
       align-items: center;
       width: 1040px;
       padding: 10px 18px;
-      background: rgba(240, 253, 250, 0.94);
+      background: rgba(250, 250, 255, 0.95);
       backdrop-filter: blur(8px);
-      border-bottom: 1px solid #99f6e4;
+      border-bottom: 1px solid #cbd5e1;
       font-size: 15px;
       font-weight: 600;
     }
     .stat-box span {
       font-weight: 800;
-      color: #0284c7;
+      color: #4f46e5;
       font-size: 19px;
       margin-left: 6px;
     }
     .stat-box.best span {
-      color: #0f766e;
+      color: #0284c7;
     }
     .stat-box.danger span {
-      color: #e11d48;
+      color: #dc2626;
     }
     #controls-hint {
       width: 1040px;
       padding: 8px 18px;
-      background: #d8ece8;
+      background: #e2e8f0;
       color: #334155;
       font-size: 13px;
       display: flex;
       justify-content: space-between;
-      border-top: 1px solid #b2d8d2;
+      border-top: 1px solid #cbd5e1;
     }
     kbd {
       background: #f8fafc;
@@ -80,7 +80,7 @@
     #overlay {
       position: absolute;
       inset: 0;
-      background: rgba(230, 244, 241, 0.9);
+      background: rgba(238, 242, 255, 0.92);
       backdrop-filter: blur(6px);
       display: flex;
       flex-direction: column;
@@ -95,9 +95,9 @@
     #overlay h1 {
       font-size: 44px;
       letter-spacing: 3px;
-      color: #0f766e;
+      color: #3730a3;
       margin-bottom: 10px;
-      text-shadow: 0 2px 10px rgba(20, 184, 166, 0.22);
+      text-shadow: 0 2px 10px rgba(79, 70, 229, 0.16);
     }
     #overlay p {
       color: #334155;
@@ -108,12 +108,12 @@
     }
     #final-score {
       font-size: 28px;
-      color: #d97706;
+      color: #b45309;
       font-weight: 800;
       margin-bottom: 20px;
     }
     button {
-      background: linear-gradient(135deg, #0d9488 0%, #0284c7 100%);
+      background: linear-gradient(135deg, #4f46e5 0%, #2563eb 100%);
       color: white;
       border: none;
       padding: 13px 36px;
@@ -121,12 +121,12 @@
       font-weight: bold;
       border-radius: 8px;
       cursor: pointer;
-      box-shadow: 0 6px 18px rgba(13, 148, 136, 0.35);
+      box-shadow: 0 6px 18px rgba(79, 70, 229, 0.32);
       transition: transform 0.12s, box-shadow 0.12s, filter 0.12s;
     }
     button:hover {
       filter: brightness(1.06);
-      box-shadow: 0 8px 22px rgba(13, 148, 136, 0.45);
+      box-shadow: 0 8px 22px rgba(79, 70, 229, 0.42);
     }
     button:active {
       transform: scale(0.97);
@@ -153,8 +153,8 @@
   <div id="overlay">
     <h1 id="overlay-title">MALL ESCAPE</h1>
     <p id="overlay-desc">
-      さわやかな5階建てアトリウムで鬼から逃げ切れ！<br>
-      左右のガラスエレベーターと、2つのジグザグ・クロスエスカレーターを駆け抜けろ。<br>
+      さわやかな5階建てモールで鬼から逃げ切れ！<br>
+      左右のステンレスエレベーターと、2つのジグザグ・クロスエスカレーターを駆け抜けろ。<br>
       エスカレーター乗車中の鬼に触れてもセーフ。
     </p>
     <div id="final-score" class="hidden"></div>
@@ -770,7 +770,8 @@
 
   startBtn.addEventListener('click', startGame);
 
-  // 立体エスカレーター描画ヘルパー
+  // 現実準拠カラーの立体エスカレーター描画ヘルパー
+  // ステップは常に start (乗り口) -> end (降り口) の向きへ移動する
   function drawEscalatorUnit(esc, beltOffset) {
     const isUp = esc.type === 'UP';
     const dx = esc.endX - esc.startX;
@@ -778,7 +779,8 @@
     const len = Math.hypot(dx, dy);
     const ux = dx / len;
     const uy = dy / len;
-    // 上向きの法線ベクトル（画面上方向成分がマイナスになるように調整）
+
+    // 画面上向きの法線ベクトル
     let nx = -uy;
     let ny = ux;
     if (ny > 0) {
@@ -788,15 +790,12 @@
 
     const skirtThick = 7;
     const handrailH = 14;
-    const accentColor = isUp ? '#0284c7' : '#d97706';
-    const stepFill = isUp ? '#bae6fd' : '#fed7aa';
-    const railColor = isUp ? '#0ea5e9' : '#f59e0b';
 
     ctx.save();
-    ctx.globalAlpha = 0.92;
+    ctx.globalAlpha = 0.94;
 
-    // 1. トラス（側面スカート板：平行四辺形/帯状）
-    ctx.fillStyle = isUp ? '#cbd5e1' : '#d6d3d1';
+    // 1. 側面スカートパネル（ヘアラインアルミ／シルバーグレー）
+    ctx.fillStyle = '#cbd5e1';
     ctx.strokeStyle = '#475569';
     ctx.lineWidth = 1.5;
     ctx.beginPath();
@@ -808,20 +807,20 @@
     ctx.fill();
     ctx.stroke();
 
-    // 2. 踏み板（ステップ段差の連続描画）
+    // 2. 踏み板（ステップ段差が start -> end へ進むよう正のオフセットで描画）
     const stepSpacing = 12;
-    const rawPhase = ((isUp ? -beltOffset : beltOffset) % stepSpacing + stepSpacing) % stepSpacing;
+    const phase = ((beltOffset % stepSpacing) + stepSpacing) % stepSpacing;
     const numSteps = Math.floor(len / stepSpacing);
 
     for (let i = 0; i <= numSteps; i++) {
-      const distAlong = i * stepSpacing + (rawPhase - stepSpacing * 0.5);
+      const distAlong = i * stepSpacing + phase;
       if (distAlong < 0 || distAlong > len) continue;
       const sx = esc.startX + ux * distAlong;
       const sy = esc.startY + uy * distAlong;
 
-      // ステップの水平踏み面＋垂直蹴込み
-      ctx.fillStyle = stepFill;
-      ctx.strokeStyle = accentColor;
+      // 金属製ステップ（シルバー＆ダークグレーの溝）
+      ctx.fillStyle = '#e2e8f0';
+      ctx.strokeStyle = '#334155';
       ctx.lineWidth = 1.4;
       ctx.beginPath();
       ctx.moveTo(sx - 4, sy - 4);
@@ -833,8 +832,8 @@
       ctx.stroke();
     }
 
-    // 3. 手すり支柱（バルストレード）
-    ctx.strokeStyle = 'rgba(100, 116, 139, 0.55)';
+    // 3. ガラス／金属のバルストレード支柱
+    ctx.strokeStyle = 'rgba(71, 85, 105, 0.55)';
     ctx.lineWidth = 1.2;
     ctx.beginPath();
     ctx.moveTo(esc.startX, esc.startY);
@@ -843,8 +842,8 @@
     ctx.lineTo(esc.endX + nx * handrailH, esc.endY + ny * handrailH);
     ctx.stroke();
 
-    // 4. ハンドレール（上部の動く手すりベルト）
-    ctx.strokeStyle = railColor;
+    // 4. 現実的な黒〜チャコールグレーのハンドレール（手すりベルト）
+    ctx.strokeStyle = '#1e293b';
     ctx.lineWidth = 3.5;
     ctx.lineCap = 'round';
     ctx.beginPath();
@@ -852,11 +851,20 @@
     ctx.lineTo(esc.endX + nx * handrailH, esc.endY + ny * handrailH);
     ctx.stroke();
 
+    // 手すり上の進行方向マーク（小さな矢印ドット）
+    const railMarkPos = Math.min(len - 6, Math.max(6, phase * 4 + (len * 0.5)));
+    const mx = esc.startX + ux * railMarkPos + nx * handrailH;
+    const my = esc.startY + uy * railMarkPos + ny * handrailH;
+    ctx.fillStyle = '#94a3b8';
+    ctx.beginPath();
+    ctx.arc(mx, my, 2, 0, Math.PI * 2);
+    ctx.fill();
+
     ctx.restore();
 
-    // 5. 乗り口バッジ（段差の重なりを避けて配置）
+    // 5. 乗り口バッジ（現実の案内表示風の控えめなトーン）
     const badgeY = isUp ? esc.startY - 28 : esc.startY - 14;
-    ctx.fillStyle = isUp ? '#0369a1' : '#b45309';
+    ctx.fillStyle = '#1e293b';
     ctx.font = 'bold 10px sans-serif';
     ctx.textAlign = 'center';
     ctx.fillText(isUp ? '▲UP' : '▼DN', esc.startX, badgeY);
@@ -870,20 +878,20 @@
     const topY = getFloorY(NUM_FLOORS) - 85;
     const totalH = BASE_Y - topY;
 
-    // 爽やかで落ち着いたミント〜ソフトアクア背景
+    // 新しいカラーパターン：ソフトラベンダー × パウダーブルー × ウォームアイボリー
     const bgGrad = ctx.createLinearGradient(0, topY, 0, BASE_Y);
-    bgGrad.addColorStop(0, '#cbeae4');
-    bgGrad.addColorStop(0.55, '#dff3ef');
-    bgGrad.addColorStop(1, '#d5ede8');
+    bgGrad.addColorStop(0, '#ddd6fe');
+    bgGrad.addColorStop(0.52, '#ede9fe');
+    bgGrad.addColorStop(1, '#fafaf9');
     ctx.fillStyle = bgGrad;
     ctx.fillRect(BUILDING_LEFT, topY, BUILDING_RIGHT - BUILDING_LEFT, totalH);
 
-    // 柔らかな陽射し（白飛びしない控えめな光筋）
+    // 吹き抜けの柔らかな光筋
     ctx.save();
     for (let i = 0; i < 4; i++) {
       const rx = 240 + i * 195;
       const rayGrad = ctx.createLinearGradient(rx, topY, rx + 70, BASE_Y);
-      rayGrad.addColorStop(0, 'rgba(255, 255, 255, 0.24)');
+      rayGrad.addColorStop(0, 'rgba(255, 255, 255, 0.28)');
       rayGrad.addColorStop(1, 'rgba(255, 255, 255, 0.0)');
       ctx.fillStyle = rayGrad;
       ctx.beginPath();
@@ -896,13 +904,13 @@
     }
     ctx.restore();
 
-    // 左右エレベーターシャフト（シースルーガラス枠＋ケーブル）
+    // 左右エレベーターシャフト（現実的なステンレス枠＆ワイヤー）
     for (const elev of elevators) {
       const sx = elev.x - ELEVATOR_WIDTH / 2;
       const sy = getFloorY(NUM_FLOORS) - 78;
       const sh = BASE_Y - sy;
 
-      ctx.fillStyle = 'rgba(153, 246, 228, 0.35)';
+      ctx.fillStyle = 'rgba(203, 213, 225, 0.35)';
       ctx.fillRect(sx, sy, ELEVATOR_WIDTH, sh);
 
       ctx.strokeStyle = '#64748b';
@@ -914,7 +922,7 @@
       ctx.lineTo(elev.x + 5, elev.y - ELEVATOR_HEIGHT);
       ctx.stroke();
 
-      ctx.strokeStyle = '#0d9488';
+      ctx.strokeStyle = '#475569';
       ctx.lineWidth = 2;
       ctx.strokeRect(sx, sy, ELEVATOR_WIDTH, sh);
     }
@@ -932,7 +940,7 @@
       ctx.lineTo(BUILDING_RIGHT, y);
       ctx.stroke();
 
-      ctx.fillStyle = 'rgba(15, 118, 110, 0.16)';
+      ctx.fillStyle = 'rgba(79, 70, 229, 0.13)';
       ctx.font = '800 32px sans-serif';
       ctx.textAlign = 'center';
       ctx.fillText(`${f}F`, 485, y - 16);
@@ -981,30 +989,42 @@
       drawEscalatorUnit(esc, beltOffset);
     }
 
-    // 左右エレベーター本体描画
+    // 左右エレベーター本体描画（現実的なステンレス＆ガラス仕様）
     for (const elev of elevators) {
       const w = ELEVATOR_WIDTH - 6;
       const h = ELEVATOR_HEIGHT;
       const left = elev.x - w / 2;
       const top = elev.y - h;
 
+      // キャビン内部（スモークガラス＋ライトグレー内装）
       ctx.fillStyle = elev.state === 'DOOR_OPEN'
-        ? 'rgba(204, 251, 241, 0.92)'
-        : 'rgba(153, 246, 228, 0.78)';
+        ? 'rgba(241, 245, 249, 0.92)'
+        : 'rgba(203, 213, 225, 0.8)';
       ctx.fillRect(left, top, w, h);
 
+      // 左右のステンレス・スライドドア
       const halfDoorW = (w / 2) * (1 - elev.doorOpenRatio * 0.85);
-      ctx.fillStyle = '#14b8a6';
+      ctx.fillStyle = '#94a3b8';
       ctx.fillRect(left, top + 6, halfDoorW, h - 8);
       ctx.fillRect(left + w - halfDoorW, top + 6, halfDoorW, h - 8);
 
-      ctx.strokeStyle = elev.state === 'DOOR_OPEN' ? '#0d9488' : '#0f766e';
+      // ドア中央の合わせ目ライン
+      ctx.strokeStyle = '#475569';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(elev.x, top + 6);
+      ctx.lineTo(elev.x, top + h - 2);
+      ctx.stroke();
+
+      // ステンレス外枠フレーム
+      ctx.strokeStyle = '#334155';
       ctx.lineWidth = 2.5;
       ctx.strokeRect(left, top, w, h);
 
-      ctx.fillStyle = '#0f172a';
+      // 上部デジタル階数インジケーター
+      ctx.fillStyle = '#1e293b';
       ctx.fillRect(left + 4, top - 14, w - 8, 13);
-      ctx.fillStyle = elev.state === 'DOOR_OPEN' ? '#4ade80' : '#2dd4bf';
+      ctx.fillStyle = elev.state === 'DOOR_OPEN' ? '#4ade80' : '#f8fafc';
       ctx.font = 'bold 9px monospace';
       ctx.textAlign = 'center';
       const statusText = elev.state === 'DOOR_OPEN'
@@ -1017,11 +1037,11 @@
     }
 
     // プレイヤー描画
-    drawCharacter(player.x, player.y, '#0284c7', '#0369a1', 'YOU');
+    drawCharacter(player.x, player.y, '#2563eb', '#1e3a8a', 'YOU');
 
     // 操作ガイド表示
     if (player.state === 'ELEVATOR' && player.elevObj) {
-      ctx.fillStyle = '#0f766e';
+      ctx.fillStyle = '#1e3a8a';
       ctx.font = 'bold 12px sans-serif';
       ctx.textAlign = 'center';
       ctx.fillText('[1-5]階選択 / [←→]降りる', player.x, player.y - 68);
@@ -1030,7 +1050,7 @@
       const nearElev = elevators.some((e) => Math.abs(player.x - e.x) < 34);
       const escList = getEscalatorsAtPlayer();
       if (nearElev) {
-        ctx.fillStyle = '#0f766e';
+        ctx.fillStyle = '#1e293b';
         ctx.font = 'bold 12px sans-serif';
         ctx.textAlign = 'center';
         ctx.fillText('[W / ↑]', player.x, player.y - 45);
@@ -1039,7 +1059,7 @@
         const hasUp = escList.some((e) => e.type === 'UP');
         const hasDown = escList.some((e) => e.type === 'DOWN');
         const hint = hasUp && hasDown ? '[W]上 / [S]下' : '[W / ↑]';
-        ctx.fillStyle = '#0f766e';
+        ctx.fillStyle = '#1e293b';
         ctx.font = 'bold 12px sans-serif';
         ctx.textAlign = 'center';
         ctx.fillText(hint, player.x, player.y - 45);
