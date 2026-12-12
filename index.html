@@ -1,3 +1,22 @@
+左右のエレベーターを「上り専用」と「下り専用」の2基ずつ（合計4基）に拡張した最新版だ。
+各階に「▲上りボタン」と「▼下りボタン」のランプを設けて、どのエレベーターがどの方向に向かっているか分かりやすくしている。
+
+### 今回の変更点
+
+* **4基体制（上り2基・下り2基）**:
+* 左側: `UP-L`（上り専用・X=80）、`DN-L`（下り専用・X=135）
+* 右側: `UP-R`（上り専用・X=865）、`DN-R`（下り専用・X=920）
+
+
+* **方向制限**: 上り専用は現在階より上の階（`destFloor > currentFloor`）のみ、下り専用は現在階より下の階（`destFloor < currentFloor`）のみ移動する。
+* **プレイヤー操作**: エレベーター付近で `W / ↑` を押すと、その階から向かえる方向のエレベーターを呼ぶ／ドアが開いていれば乗車する。
+* **鬼のAI・降車ルール**: 乗車時に指定した目的階（例: 4F）で必ず降り、降りた階（`noElevatorFloor`）からは再びエレベーターに乗れない仕様を維持している。
+
+---
+
+### `index.html`
+
+```html
 <!DOCTYPE html>
 <html lang="ja">
 <head>
@@ -37,7 +56,7 @@
       display: flex;
       justify-content: space-between;
       align-items: center;
-      width: 1000px;
+      width: 1040px;
       padding: 10px 16px;
       background: #1e2430;
       border-bottom: 1px solid #2d3748;
@@ -53,7 +72,7 @@
       color: #f87171;
     }
     #controls-hint {
-      width: 1000px;
+      width: 1040px;
       padding: 8px 16px;
       background: #171c26;
       color: #94a3b8;
@@ -95,7 +114,7 @@
       color: #cbd5e1;
       margin-bottom: 24px;
       line-height: 1.6;
-      max-width: 540px;
+      max-width: 560px;
     }
     #final-score {
       font-size: 28px;
@@ -131,7 +150,7 @@
     <div class="stat-box danger">CHASERS: <span id="enemy-display">1</span></div>
   </div>
 
-  <canvas id="gameCanvas" width="1000" height="620"></canvas>
+  <canvas id="gameCanvas" width="1040" height="620"></canvas>
 
   <div id="controls-hint">
     <div><kbd>A</kbd><kbd>D</kbd> / <kbd>←</kbd><kbd>→</kbd> 移動</div>
@@ -143,7 +162,7 @@
     <h1 id="overlay-title">MALL ESCAPE</h1>
     <p id="overlay-desc">
       5階建てのビルで鬼から逃げ続けろ。<br>
-      左右の呼び出し式エレベーターと、各階の上下エスカレーターを使い分けろ。<br>
+      左右に「上り・下り」各2基のエレベーターと、各階の上下エスカレーターを使い分けろ。<br>
       エスカレーター乗車中の鬼には触れてもセーフ。
     </p>
     <div id="final-score" class="hidden"></div>
@@ -170,16 +189,21 @@
   const NUM_FLOORS = 5;
   const FLOOR_HEIGHT = 110;
   const BASE_Y = 580; // 1Fの床Y座標
-  const BUILDING_LEFT = 40;
-  const BUILDING_RIGHT = 960;
+  const BUILDING_LEFT = 35;
+  const BUILDING_RIGHT = 1005;
 
-  // エレベーター設定 (左右に配置)
-  const ELEVATOR_WIDTH = 54;
-  const ELEVATOR_X_LEFT = 95;
-  const ELEVATOR_X_RIGHT = 905;
+  // エレベーター設定 (左右に「上り・下り」各1基ずつ = 合計4基)
+  // 左側: UP-L (80), DN-L (135) / 右側: UP-R (905), DN-R (960)
+  const ELEVATOR_WIDTH = 44;
+  const ELEV_X = {
+    UP_L: 80,
+    DN_L: 135,
+    UP_R: 905,
+    DN_R: 960,
+  };
 
   // 1F入口(鬼スポーン位置)
-  const SPAWN_X = 815;
+  const SPAWN_X = 835;
 
   // エスカレーター配置
   const ESCALATOR_SPAN_X = 130;
@@ -224,9 +248,9 @@
     escalators.length = 0;
     const layout = [
       { floor: 1, upStart: 240, downStart: 640 },
-      { floor: 2, upStart: 590, downStart: 210 },
-      { floor: 3, upStart: 270, downStart: 660 },
-      { floor: 4, upStart: 560, downStart: 230 },
+      { floor: 2, upStart: 610, downStart: 220 },
+      { floor: 3, upStart: 270, downStart: 670 },
+      { floor: 4, upStart: 580, downStart: 240 },
     ];
 
     layout.forEach((cfg) => {
@@ -251,26 +275,42 @@
     });
   }
 
-  // エレベーター生成ファクトリ
-  function createElevator(id, x) {
+  // エレベーター生成ファクトリ (direction: 'UP' | 'DOWN', side: 'LEFT' | 'RIGHT')
+  function createElevator(id, x, direction, side) {
+    const initFloor = direction === 'UP' ? 1 : NUM_FLOORS;
     return {
       id,
       x,
-      y: getFloorY(1),
-      currentFloor: 1,
-      targetFloor: 1,
+      direction, // 'UP' または 'DOWN'
+      side,      // 'LEFT' または 'RIGHT'
+      y: getFloorY(initFloor),
+      currentFloor: initFloor,
+      targetFloor: initFloor,
       state: 'IDLE', // IDLE, MOVING, DOOR_OPEN
       doorTimer: 0,
       callQueue: [],
-      speed: 175,
+      speed: 180,
 
       reset() {
-        this.currentFloor = 1;
-        this.targetFloor = 1;
-        this.y = getFloorY(1);
+        const startF = this.direction === 'UP' ? 1 : NUM_FLOORS;
+        this.currentFloor = startF;
+        this.targetFloor = startF;
+        this.y = getFloorY(startF);
         this.state = 'IDLE';
         this.doorTimer = 0;
         this.callQueue = [];
+      },
+
+      // この階からこのエレベーターを利用可能か（上りは5F不可、下りは1F不可）
+      canBoardAtFloor(floor) {
+        if (this.direction === 'UP') return floor < NUM_FLOORS;
+        return floor > 1;
+      },
+
+      // 行先階が自分の方向と合致しているか
+      isValidDestination(destFloor) {
+        if (this.direction === 'UP') return destFloor > this.currentFloor;
+        return destFloor < this.currentFloor;
       },
 
       requestFloor(floor) {
@@ -328,14 +368,17 @@
     };
   }
 
+  // 上り2基・下り2基（左右ペア）
   const elevators = [
-    createElevator('LEFT', ELEVATOR_X_LEFT),
-    createElevator('RIGHT', ELEVATOR_X_RIGHT)
+    createElevator('UP_L', ELEV_X.UP_L, 'UP', 'LEFT'),
+    createElevator('DN_L', ELEV_X.DN_L, 'DOWN', 'LEFT'),
+    createElevator('UP_R', ELEV_X.UP_R, 'UP', 'RIGHT'),
+    createElevator('DN_R', ELEV_X.DN_R, 'DOWN', 'RIGHT'),
   ];
 
   // プレイヤー
   const player = {
-    x: 500,
+    x: 520,
     y: getFloorY(1),
     floor: 1,
     state: 'WALKING', // WALKING, ESCALATOR, ELEVATOR
@@ -345,7 +388,7 @@
     facing: 1,
 
     reset() {
-      this.x = 500;
+      this.x = 520;
       this.floor = 1;
       this.y = getFloorY(1);
       this.state = 'WALKING';
@@ -376,23 +419,34 @@
     enemyDisplay.textContent = enemies.length;
   }
 
+  // 最も近いエレベーターを取得
+  function getNearestElevator(x) {
+    let best = null;
+    let bestDist = 28;
+    for (const elev of elevators) {
+      const d = Math.abs(x - elev.x);
+      if (d < bestDist) {
+        bestDist = d;
+        best = elev;
+      }
+    }
+    return best;
+  }
+
   // アクションキー入力 (W / ArrowUp / 数字キー)
   function handleActionKey(code) {
     if (player.state === 'WALKING') {
-      // 1. 左右どちらかのエレベーターの近くにいるか判定
-      for (const elev of elevators) {
-        if (Math.abs(player.x - elev.x) < 34) {
-          if (code === 'KeyW' || code === 'ArrowUp') {
-            if (elev.state === 'DOOR_OPEN' && elev.currentFloor === player.floor) {
-              player.state = 'ELEVATOR';
-              player.elevObj = elev;
-              player.x = elev.x;
-            } else {
-              elev.requestFloor(player.floor);
-            }
-            return;
-          }
+      // 1. エレベーターの近くにいるか判定
+      const nearElev = getNearestElevator(player.x);
+      if (nearElev && (code === 'KeyW' || code === 'ArrowUp')) {
+        if (nearElev.state === 'DOOR_OPEN' && nearElev.currentFloor === player.floor) {
+          player.state = 'ELEVATOR';
+          player.elevObj = nearElev;
+          player.x = nearElev.x;
+        } else if (nearElev.canBoardAtFloor(player.floor)) {
+          nearElev.requestFloor(player.floor);
         }
+        return;
       }
 
       // 2. エスカレーターの乗り口にいるか判定
@@ -419,7 +473,8 @@
       };
       if (floorKeys[code]) {
         const dest = floorKeys[code];
-        if (dest !== elev.currentFloor) {
+        // 上り専用なら現在階より上、下り専用なら現在階より下のみ行先指定可能
+        if (elev.isValidDestination(dest)) {
           elev.requestFloor(dest);
           if (elev.state === 'DOOR_OPEN') {
             elev.doorTimer = Math.min(elev.doorTimer, 0.35);
@@ -441,7 +496,6 @@
                         player.state === 'ELEVATOR' ? player.elevObj.currentFloor : player.floor;
     const targetX = player.x;
 
-    // 同じ階にいる場合は直接プレイヤーを追う
     if (enemy.floor === targetFloor && player.state !== 'ELEVATOR') {
       return { action: 'CHASE', x: targetX };
     }
@@ -466,7 +520,7 @@
         continue;
       }
 
-      // 選択肢1: この階から使えるエスカレーター（制限なし）
+      // 選択肢1: この階から使えるエスカレーター
       for (const esc of escalators) {
         if (esc.fromFloor === curr.floor) {
           const walkTime = Math.abs(esc.startX - curr.x) / ENEMY_SPEED;
@@ -488,27 +542,40 @@
         }
       }
 
-      // 選択肢2: 左右のエレベーターを評価
-      // ※エレベーターで降りた直後の階（noElevatorFloor）からは再びエレベーターに乗れない
+      // 選択肢2: 上り・下り各2基（計4基）のエレベーターを評価
       const canUseElevatorOnThisFloor = !(curr.firstStep === null && enemy.noElevatorFloor === curr.floor);
 
       if (canUseElevatorOnThisFloor) {
         for (const elev of elevators) {
-          const walkToElev = Math.abs(elev.x - curr.x) / ENEMY_SPEED;
-          const elevWait = (elev.state === 'DOOR_OPEN' && elev.currentFloor === curr.floor)
-            ? 0.2
-            : (Math.abs(elev.currentFloor - curr.floor) * FLOOR_HEIGHT) / elev.speed + 2.5;
-          const elevTravel = (Math.abs(targetFloor - curr.floor) * FLOOR_HEIGHT) / elev.speed;
-          const elevTotalCost = curr.cost + walkToElev + elevWait + elevTravel;
+          if (!elev.canBoardAtFloor(curr.floor)) continue;
 
-          if (elevTotalCost < minTotalCost) {
-            minTotalCost = elevTotalCost;
-            bestPlan = curr.firstStep || {
-              action: 'USE_ELEVATOR',
-              elev: elev,
-              x: elev.x,
-              destFloor: targetFloor
-            };
+          // 進行方向に合致する降車候補階を探索
+          const candidateFloors = [];
+          if (elev.direction === 'UP') {
+            for (let f = curr.floor + 1; f <= NUM_FLOORS; f++) candidateFloors.push(f);
+          } else {
+            for (let f = curr.floor - 1; f >= 1; f--) candidateFloors.push(f);
+          }
+
+          for (const destF of candidateFloors) {
+            const walkToElev = Math.abs(elev.x - curr.x) / ENEMY_SPEED;
+            const elevWait = (elev.state === 'DOOR_OPEN' && elev.currentFloor === curr.floor)
+              ? 0.2
+              : (Math.abs(elev.currentFloor - curr.floor) * FLOOR_HEIGHT) / elev.speed + 2.4;
+            const elevTravel = (Math.abs(destF - curr.floor) * FLOOR_HEIGHT) / elev.speed;
+            const afterWalkCost = Math.abs(targetX - elev.x) / ENEMY_SPEED;
+            const floorPenalty = Math.abs(targetFloor - destF) * 1.4;
+            const elevTotalCost = curr.cost + walkToElev + elevWait + elevTravel + afterWalkCost + floorPenalty;
+
+            if (elevTotalCost < minTotalCost) {
+              minTotalCost = elevTotalCost;
+              bestPlan = curr.firstStep || {
+                action: 'USE_ELEVATOR',
+                elev: elev,
+                x: elev.x,
+                destFloor: destF
+              };
+            }
           }
         }
       }
@@ -635,7 +702,7 @@
           enemy.escProgress = 0;
           enemy.x = goal.esc.startX;
           enemy.y = goal.esc.startY;
-          enemy.noElevatorFloor = null; // 別の階へ移動したら制限解除
+          enemy.noElevatorFloor = null;
         } else if (
           goal.action === 'USE_ELEVATOR' &&
           goal.elev &&
@@ -646,7 +713,6 @@
             enemy.state = 'ELEVATOR';
             enemy.elevObj = elev;
             enemy.x = elev.x;
-            // 乗車時に確定した目的階（ゴール）を固定保持する
             enemy.elevTargetFloor = goal.destFloor;
             elev.requestFloor(goal.destFloor);
           } else {
@@ -668,7 +734,7 @@
         enemy.state = 'WALKING';
         enemy.escObj = null;
         enemy.targetGoal = null;
-        enemy.noElevatorFloor = null; // 別の階へ移動したら制限解除
+        enemy.noElevatorFloor = null;
       } else {
         enemy.x = esc.startX + (esc.endX - esc.startX) * enemy.escProgress;
         enemy.y = esc.startY + (esc.endY - esc.startY) * enemy.escProgress;
@@ -680,10 +746,10 @@
       enemy.y = elev.y;
       enemy.floor = elev.currentFloor;
 
-      // プレイヤーが動いても変更せず、乗車時に決めた elevTargetFloor でのみ降車する
+      // 乗車時に確定した目的階（elevTargetFloor）でのみ降車する
       if (elev.state === 'DOOR_OPEN' && elev.currentFloor === enemy.elevTargetFloor) {
         enemy.state = 'WALKING';
-        enemy.x = elev.id === 'LEFT' ? elev.x + 26 : elev.x - 26;
+        enemy.x = elev.side === 'LEFT' ? elev.x + 26 : elev.x - 26;
         enemy.elevObj = null;
         enemy.targetGoal = null;
         enemy.elevTargetFloor = null;
@@ -736,16 +802,16 @@
     ctx.fillStyle = '#181e29';
     ctx.fillRect(BUILDING_LEFT, getFloorY(NUM_FLOORS) - 85, BUILDING_RIGHT - BUILDING_LEFT, BASE_Y - (getFloorY(NUM_FLOORS) - 85));
 
-    // 左右エレベーターシャフト
+    // 4基のエレベーターシャフト
     for (const elev of elevators) {
       ctx.fillStyle = '#0f131a';
       ctx.fillRect(elev.x - ELEVATOR_WIDTH / 2, getFloorY(NUM_FLOORS) - 80, ELEVATOR_WIDTH, BASE_Y - (getFloorY(NUM_FLOORS) - 80));
       ctx.strokeStyle = '#334155';
-      ctx.lineWidth = 2;
+      ctx.lineWidth = 1.5;
       ctx.strokeRect(elev.x - ELEVATOR_WIDTH / 2, getFloorY(NUM_FLOORS) - 80, ELEVATOR_WIDTH, BASE_Y - (getFloorY(NUM_FLOORS) - 80));
     }
 
-    // 各階の床と階層ラベル
+    // 各階の床と階層ラベル・呼び出しランプ
     for (let f = 1; f <= NUM_FLOORS; f++) {
       const y = getFloorY(f);
 
@@ -759,17 +825,15 @@
       ctx.fillStyle = 'rgba(148, 163, 184, 0.16)';
       ctx.font = 'bold 30px sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText(`${f}F`, 500, y - 16);
+      ctx.fillText(`${f}F`, 520, y - 16);
       ctx.textAlign = 'left';
 
       for (const elev of elevators) {
+        if (!elev.canBoardAtFloor(f)) continue;
         const isCalled = elev.callQueue.includes(f) || (elev.state === 'MOVING' && elev.targetFloor === f);
-        const lampX = elev.id === 'LEFT'
-          ? elev.x + ELEVATOR_WIDTH / 2 + 10
-          : elev.x - ELEVATOR_WIDTH / 2 - 10;
         ctx.fillStyle = isCalled ? '#f59e0b' : '#334155';
         ctx.beginPath();
-        ctx.arc(lampX, y - 35, 5, 0, Math.PI * 2);
+        ctx.arc(elev.x, y - 62, 4, 0, Math.PI * 2);
         ctx.fill();
       }
     }
@@ -814,22 +878,26 @@
       ctx.fillText(isUp ? '▲UP' : '▼DN', esc.startX - 14, esc.startY - 12);
     }
 
-    // 左右エレベーター本体描画
+    // 4基のエレベーター本体描画
     for (const elev of elevators) {
-      const elevTop = elev.y - 52;
-      ctx.fillStyle = elev.state === 'DOOR_OPEN' ? '#1e3a8a' : '#334155';
-      ctx.fillRect(elev.x - ELEVATOR_WIDTH / 2 + 3, elevTop, ELEVATOR_WIDTH - 6, 52);
-      ctx.strokeStyle = elev.state === 'DOOR_OPEN' ? '#60a5fa' : '#94a3b8';
+      const elevTop = elev.y - 50;
+      const isUp = elev.direction === 'UP';
+      ctx.fillStyle = elev.state === 'DOOR_OPEN'
+        ? (isUp ? '#1d4ed8' : '#b45309')
+        : '#334155';
+      ctx.fillRect(elev.x - ELEVATOR_WIDTH / 2 + 3, elevTop, ELEVATOR_WIDTH - 6, 50);
+      ctx.strokeStyle = isUp ? '#60a5fa' : '#fbbf24';
       ctx.lineWidth = 2;
-      ctx.strokeRect(elev.x - ELEVATOR_WIDTH / 2 + 3, elevTop, ELEVATOR_WIDTH - 6, 52);
+      ctx.strokeRect(elev.x - ELEVATOR_WIDTH / 2 + 3, elevTop, ELEVATOR_WIDTH - 6, 50);
 
       ctx.fillStyle = '#f8fafc';
-      ctx.font = 'bold 11px sans-serif';
+      ctx.font = 'bold 10px sans-serif';
       ctx.textAlign = 'center';
+      ctx.fillText(isUp ? '▲' : '▼', elev.x, elevTop + 14);
       if (elev.state === 'DOOR_OPEN') {
-        ctx.fillText('OPEN', elev.x, elevTop - 5);
+        ctx.fillText('OPEN', elev.x, elevTop - 4);
       } else if (elev.state === 'MOVING') {
-        ctx.fillText(`→${elev.targetFloor}F`, elev.x, elevTop - 5);
+        ctx.fillText(`→${elev.targetFloor}F`, elev.x, elevTop - 4);
       }
       ctx.textAlign = 'left';
     }
@@ -838,14 +906,15 @@
     drawCharacter(player.x, player.y, '#38bdf8', '#0284c7', 'YOU');
 
     // 操作ガイド表示
-    if (player.state === 'ELEVATOR') {
+    if (player.state === 'ELEVATOR' && player.elevObj) {
+      const dirText = player.elevObj.direction === 'UP' ? '上り専用 [2-5]' : '下り専用 [1-4]';
       ctx.fillStyle = '#fef08a';
       ctx.font = 'bold 12px sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText('[1-5]階選択 / [←→]降りる', player.x, player.y - 62);
+      ctx.fillText(`${dirText} / [←→]降りる`, player.x, player.y - 62);
       ctx.textAlign = 'left';
     } else if (player.state === 'WALKING') {
-      const nearElev = elevators.some(e => Math.abs(player.x - e.x) < 34);
+      const nearElev = getNearestElevator(player.x);
       const nearEsc = escalators.some(e => e.fromFloor === player.floor && Math.abs(player.x - e.startX) < 28);
       if (nearElev || nearEsc) {
         ctx.fillStyle = '#a7f3d0';
@@ -902,3 +971,5 @@
 </script>
 </body>
 </html>
+
+```
