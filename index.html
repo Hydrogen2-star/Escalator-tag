@@ -146,7 +146,7 @@
 
   <div id="controls-hint">
     <div><kbd>A</kbd><kbd>D</kbd> / <kbd>←</kbd><kbd>→</kbd> 移動</div>
-    <div><kbd>W</kbd> / <kbd>↑</kbd> 上り乗る・エレベーター呼出/搭乗 ｜ <kbd>S</kbd> / <kbd>↓</kbd> 下り乗る</div>
+    <div><kbd>W</kbd> / <kbd>↑</kbd> 上り(青)乗る・エレベーター呼出/搭乗 ｜ <kbd>S</kbd> / <kbd>↓</kbd> 下り(赤)乗る</div>
     <div><kbd>1</kbd>〜<kbd>5</kbd> エレベーター行先階指定</div>
   </div>
 
@@ -154,7 +154,7 @@
     <h1 id="overlay-title">MALL ESCAPE</h1>
     <p id="overlay-desc">
       さわやかな5階建てモールで鬼から逃げ切れ！<br>
-      左右のステンレスエレベーターと、2つのジグザグ・クロスエスカレーターを駆け抜けろ。<br>
+      青い手すりが「上り」、赤い手すりが「下り」のエスカレーター。<br>
       エスカレーター乗車中の鬼に触れてもセーフ。
     </p>
     <div id="final-score" class="hidden"></div>
@@ -193,8 +193,8 @@
   // 1F入口(鬼スポーン位置)
   const SPAWN_X = 872;
 
-  // エスカレーター速度
-  const ESCALATOR_SPEED = 115; // px/sec
+  // エスカレーター速度（リアルでゆったりした速度に調整）
+  const ESCALATOR_SPEED = 62; // px/sec
 
   // プレイヤー・敵パラメータ
   const PLAYER_SPEED = 225;
@@ -770,14 +770,15 @@
 
   startBtn.addEventListener('click', startGame);
 
-  // 現実準拠カラーの立体エスカレーター描画ヘルパー
-  // ステップは常に start (乗り口) -> end (降り口) の向きへ移動する
+  // リアル仕様の立体エスカレーター描画
+  // ・ステップは start -> end へゆっくり移動し、足場先端（進む側のエッジ）だけ黄色ライン
+  // ・強化ガラスパネル ＋ 両端が丸くカーブする手すり（上り=青 / 下り=赤）
   function drawEscalatorUnit(esc, beltOffset) {
     const isUp = esc.type === 'UP';
     const dx = esc.endX - esc.startX;
     const dy = esc.endY - esc.startY;
     const len = Math.hypot(dx, dy);
-    const ux = dx / len;
+    const ux = dx / len; // 乗り口 -> 降り口 の単位ベクトル
     const uy = dy / len;
 
     // 画面上向きの法線ベクトル
@@ -788,16 +789,18 @@
       ny = -ny;
     }
 
-    const skirtThick = 7;
-    const handrailH = 14;
+    const skirtThick = 6;
+    const glassHeight = 16;
+    const handrailColor = isUp ? '#2563eb' : '#dc2626'; // 上り=青、下り=赤
+    const handrailHighlight = isUp ? '#93c5fd' : '#fca5a5';
 
     ctx.save();
     ctx.globalAlpha = 0.94;
 
-    // 1. 側面スカートパネル（ヘアラインアルミ／シルバーグレー）
-    ctx.fillStyle = '#cbd5e1';
-    ctx.strokeStyle = '#475569';
-    ctx.lineWidth = 1.5;
+    // 1. 下部ステンレス・スカートパネル（金属フレーム）
+    ctx.fillStyle = '#94a3b8';
+    ctx.strokeStyle = '#334155';
+    ctx.lineWidth = 1.4;
     ctx.beginPath();
     ctx.moveTo(esc.startX, esc.startY);
     ctx.lineTo(esc.endX, esc.endY);
@@ -807,64 +810,116 @@
     ctx.fill();
     ctx.stroke();
 
-    // 2. 踏み板（ステップ段差が start -> end へ進むよう正のオフセットで描画）
+    // 2. 強化ガラスの側面パネル（スカートの上〜手すりまでの半透明ガラス）
+    const p1x = esc.startX + nx * skirtThick;
+    const p1y = esc.startY + ny * skirtThick;
+    const p2x = esc.endX + nx * skirtThick;
+    const p2y = esc.endY + ny * skirtThick;
+    const p3x = esc.endX + nx * glassHeight;
+    const p3y = esc.endY + ny * glassHeight;
+    const p4x = esc.startX + nx * glassHeight;
+    const p4y = esc.startY + ny * glassHeight;
+
+    ctx.fillStyle = 'rgba(224, 242, 254, 0.42)';
+    ctx.beginPath();
+    ctx.moveTo(p1x, p1y);
+    ctx.lineTo(p2x, p2y);
+    ctx.lineTo(p3x, p3y);
+    ctx.lineTo(p4x, p4y);
+    ctx.closePath();
+    ctx.fill();
+
+    // ガラス面の斜め反射ハイライト線
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.65)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(esc.startX + ux * 24 + nx * (skirtThick + 2), esc.startY + uy * 24 + ny * (skirtThick + 2));
+    ctx.lineTo(esc.startX + ux * 36 + nx * (glassHeight - 2), esc.startY + uy * 36 + ny * (glassHeight - 2));
+    ctx.moveTo(esc.endX - ux * 36 + nx * (skirtThick + 2), esc.endY - uy * 36 + ny * (skirtThick + 2));
+    ctx.lineTo(esc.endX - ux * 24 + nx * (glassHeight - 2), esc.endY - uy * 24 + ny * (glassHeight - 2));
+    ctx.stroke();
+
+    // 3. 踏み板（ステップ段差）＋ 足場先端の黄色警戒ライン
     const stepSpacing = 12;
     const phase = ((beltOffset % stepSpacing) + stepSpacing) % stepSpacing;
     const numSteps = Math.floor(len / stepSpacing);
+    const dirSign = Math.sign(dx) || 1; // 進行方向の左右 (+1: 右向き, -1: 左向き)
 
     for (let i = 0; i <= numSteps; i++) {
       const distAlong = i * stepSpacing + phase;
-      if (distAlong < 0 || distAlong > len) continue;
+      if (distAlong < 4 || distAlong > len - 4) continue;
       const sx = esc.startX + ux * distAlong;
       const sy = esc.startY + uy * distAlong;
 
-      // 金属製ステップ（シルバー＆ダークグレーの溝）
-      ctx.fillStyle = '#e2e8f0';
+      // ステップ本体（ダークシルバーの踏み板）
+      ctx.fillStyle = '#cbd5e1';
       ctx.strokeStyle = '#334155';
-      ctx.lineWidth = 1.4;
+      ctx.lineWidth = 1.2;
       ctx.beginPath();
-      ctx.moveTo(sx - 4, sy - 4);
-      ctx.lineTo(sx + 4, sy - 4);
-      ctx.lineTo(sx + 4, sy);
-      ctx.lineTo(sx - 4, sy);
-      ctx.closePath();
+      ctx.rect(sx - 4.5, sy - 4, 9, 4);
       ctx.fill();
+      ctx.stroke();
+
+      // 足場の先端（進行方向側のエッジ）だけに黄色い警戒ラインを描画
+      const tipX = dirSign > 0 ? sx + 4 : sx - 4;
+      ctx.strokeStyle = '#facc15';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(tipX, sy - 3.8);
+      ctx.lineTo(tipX, sy - 0.2);
       ctx.stroke();
     }
 
-    // 3. ガラス／金属のバルストレード支柱
-    ctx.strokeStyle = 'rgba(71, 85, 105, 0.55)';
-    ctx.lineWidth = 1.2;
-    ctx.beginPath();
-    ctx.moveTo(esc.startX, esc.startY);
-    ctx.lineTo(esc.startX + nx * handrailH, esc.startY + ny * handrailH);
-    ctx.moveTo(esc.endX, esc.endY);
-    ctx.lineTo(esc.endX + nx * handrailH, esc.endY + ny * handrailH);
-    ctx.stroke();
+    // 4. 入口と出口が丸くカーブした手すり（ハンドレール）
+    // 上り=青、下り=赤で上下方向を表現
+    const curveRadius = (glassHeight - skirtThick) * 0.52;
+    const midH = (glassHeight + skirtThick) * 0.5;
+    const angle = Math.atan2(uy, ux);
 
-    // 4. 現実的な黒〜チャコールグレーのハンドレール（手すりベルト）
-    ctx.strokeStyle = '#1e293b';
-    ctx.lineWidth = 3.5;
+    // 始点側（乗り口）と終点側（降り口）に少し張り出して半円カーブさせる
+    const ext = 7;
+    const sTopX = esc.startX - ux * ext + nx * glassHeight;
+    const sTopY = esc.startY - uy * ext + ny * glassHeight;
+    const eTopX = esc.endX + ux * ext + nx * glassHeight;
+    const eTopY = esc.endY + uy * ext + ny * glassHeight;
+
+    const sCenterX = esc.startX - ux * ext + nx * midH;
+    const sCenterY = esc.startY - uy * ext + ny * midH;
+    const eCenterX = esc.endX + ux * ext + nx * midH;
+    const eCenterY = esc.endY + uy * ext + ny * midH;
+
+    const sBotX = esc.startX - ux * ext + nx * skirtThick;
+    const sBotY = esc.startY - uy * ext + ny * skirtThick;
+    const eBotX = esc.endX + ux * ext + nx * skirtThick;
+    const eBotY = esc.endY + uy * ext + ny * skirtThick;
+
+    // 手すりベルトのループ描画（上辺 → 終点丸カーブ → 下辺リターン → 始点丸カーブ）
+    ctx.strokeStyle = handrailColor;
+    ctx.lineWidth = 3.6;
     ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
     ctx.beginPath();
-    ctx.moveTo(esc.startX + nx * handrailH, esc.startY + ny * handrailH);
-    ctx.lineTo(esc.endX + nx * handrailH, esc.endY + ny * handrailH);
+    ctx.moveTo(sTopX, sTopY);
+    ctx.lineTo(eTopX, eTopY);
+    ctx.arc(eCenterX, eCenterY, curveRadius, angle - Math.PI / 2, angle + Math.PI / 2, false);
+    ctx.lineTo(sBotX, sBotY);
+    ctx.arc(sCenterX, sCenterY, curveRadius, angle + Math.PI / 2, angle - Math.PI / 2, false);
+    ctx.closePath();
     ctx.stroke();
 
-    // 手すり上の進行方向マーク（小さな矢印ドット）
-    const railMarkPos = Math.min(len - 6, Math.max(6, phase * 4 + (len * 0.5)));
-    const mx = esc.startX + ux * railMarkPos + nx * handrailH;
-    const my = esc.startY + uy * railMarkPos + ny * handrailH;
-    ctx.fillStyle = '#94a3b8';
+    // 手すり上辺のツヤ（立体感ハイライト）
+    ctx.strokeStyle = handrailHighlight;
+    ctx.lineWidth = 1.1;
     ctx.beginPath();
-    ctx.arc(mx, my, 2, 0, Math.PI * 2);
-    ctx.fill();
+    ctx.moveTo(sTopX, sTopY);
+    ctx.lineTo(eTopX, eTopY);
+    ctx.stroke();
 
     ctx.restore();
 
-    // 5. 乗り口バッジ（現実の案内表示風の控えめなトーン）
-    const badgeY = isUp ? esc.startY - 28 : esc.startY - 14;
-    ctx.fillStyle = '#1e293b';
+    // 5. 乗り口バッジ（手すり色と同じ青/赤で統一）
+    const badgeY = isUp ? esc.startY - 31 : esc.startY - 18;
+    ctx.fillStyle = handrailColor;
     ctx.font = 'bold 10px sans-serif';
     ctx.textAlign = 'center';
     ctx.fillText(isUp ? '▲UP' : '▼DN', esc.startX, badgeY);
@@ -878,7 +933,7 @@
     const topY = getFloorY(NUM_FLOORS) - 85;
     const totalH = BASE_Y - topY;
 
-    // 新しいカラーパターン：ソフトラベンダー × パウダーブルー × ウォームアイボリー
+    // ソフトラベンダー × パウダーブルー × ウォームアイボリー背景
     const bgGrad = ctx.createLinearGradient(0, topY, 0, BASE_Y);
     bgGrad.addColorStop(0, '#ddd6fe');
     bgGrad.addColorStop(0.52, '#ede9fe');
@@ -996,19 +1051,16 @@
       const left = elev.x - w / 2;
       const top = elev.y - h;
 
-      // キャビン内部（スモークガラス＋ライトグレー内装）
       ctx.fillStyle = elev.state === 'DOOR_OPEN'
         ? 'rgba(241, 245, 249, 0.92)'
         : 'rgba(203, 213, 225, 0.8)';
       ctx.fillRect(left, top, w, h);
 
-      // 左右のステンレス・スライドドア
       const halfDoorW = (w / 2) * (1 - elev.doorOpenRatio * 0.85);
       ctx.fillStyle = '#94a3b8';
       ctx.fillRect(left, top + 6, halfDoorW, h - 8);
       ctx.fillRect(left + w - halfDoorW, top + 6, halfDoorW, h - 8);
 
-      // ドア中央の合わせ目ライン
       ctx.strokeStyle = '#475569';
       ctx.lineWidth = 1.2;
       ctx.beginPath();
@@ -1016,12 +1068,10 @@
       ctx.lineTo(elev.x, top + h - 2);
       ctx.stroke();
 
-      // ステンレス外枠フレーム
       ctx.strokeStyle = '#334155';
       ctx.lineWidth = 2.5;
       ctx.strokeRect(left, top, w, h);
 
-      // 上部デジタル階数インジケーター
       ctx.fillStyle = '#1e293b';
       ctx.fillRect(left + 4, top - 14, w - 8, 13);
       ctx.fillStyle = elev.state === 'DOOR_OPEN' ? '#4ade80' : '#f8fafc';
