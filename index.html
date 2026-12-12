@@ -39,8 +39,7 @@
       align-items: center;
       width: 1040px;
       padding: 10px 18px;
-      background: rgba(255, 252, 247, 0.95);
-      backdrop-filter: blur(8px);
+      background: #fffcf7;
       border-bottom: 1px solid #e7dccb;
       font-size: 15px;
       font-weight: 600;
@@ -81,7 +80,6 @@
       position: absolute;
       inset: 0;
       background: rgba(250, 247, 242, 0.92);
-      backdrop-filter: blur(6px);
       display: flex;
       flex-direction: column;
       align-items: center;
@@ -97,7 +95,6 @@
       letter-spacing: 3px;
       color: #0369a1;
       margin-bottom: 10px;
-      text-shadow: 0 2px 10px rgba(2, 132, 199, 0.16);
     }
     #overlay p {
       color: #44403c;
@@ -193,7 +190,7 @@
   // 1F入口(鬼スポーン位置)
   const SPAWN_X = 872;
 
-  // エスカレーター速度（少しテンポアップしたリアル速度）
+  // エスカレーター速度
   const ESCALATOR_SPEED = 78; // px/sec
 
   // プレイヤー・敵パラメータ
@@ -211,6 +208,7 @@
   let lastTimestamp = 0;
   let spawnTimer = 0;
   let nextSpawnInterval = 9.0;
+  let uiUpdateAccum = 0;
 
   // 入力状態
   const keys = {};
@@ -234,8 +232,8 @@
   function initEscalators() {
     escalators.length = 0;
     const systems = [
-      { baseLeft: 210, baseRight: 350 }, // 左側ジグザグ系統
-      { baseLeft: 620, baseRight: 760 }, // 右側ジグザグ系統
+      { baseLeft: 210, baseRight: 350 },
+      { baseLeft: 620, baseRight: 760 },
     ];
 
     systems.forEach((sys) => {
@@ -295,7 +293,7 @@
       y: getFloorY(1),
       currentFloor: 1,
       targetFloor: 1,
-      state: 'IDLE', // IDLE, MOVING, DOOR_OPEN
+      state: 'IDLE',
       doorTimer: 0,
       doorOpenRatio: 0,
       callQueue: [],
@@ -572,7 +570,11 @@
     if (gameState !== 'PLAYING') return;
 
     survivalTime += dt;
-    timeDisplay.textContent = survivalTime.toFixed(2);
+    uiUpdateAccum += dt;
+    if (uiUpdateAccum >= 0.04) {
+      uiUpdateAccum = 0;
+      timeDisplay.textContent = survivalTime.toFixed(2);
+    }
 
     spawnTimer += dt;
     if (spawnTimer >= nextSpawnInterval) {
@@ -739,6 +741,7 @@
 
   function triggerGameOver() {
     gameState = 'GAMEOVER';
+    timeDisplay.textContent = survivalTime.toFixed(2);
     if (survivalTime > bestTime) {
       bestTime = survivalTime;
       localStorage.setItem('mall_escape_best', bestTime.toFixed(2));
@@ -758,8 +761,10 @@
     player.reset();
     enemies = [];
     survivalTime = 0;
+    uiUpdateAccum = 0;
     spawnTimer = 0;
     nextSpawnInterval = 8.0;
+    timeDisplay.textContent = '0.00';
 
     spawnEnemy();
 
@@ -770,17 +775,55 @@
 
   startBtn.addEventListener('click', startGame);
 
-  // リアル仕様の立体エスカレーター描画
-  // ・ステップは start -> end へ移動し、足場先端（進む側のエッジ）だけ黄色ライン
-  // ・強化ガラスパネル ＋ 両端が丸くカーブして床へ吸い込まれるアーチ型手すり（下部直線なし）
+  // 軽量化用：背景とアトリウム光筋のオフスクリーンキャッシュ
+  const bgCache = document.createElement('canvas');
+  bgCache.width = canvas.width;
+  bgCache.height = canvas.height;
+
+  function buildBackgroundCache() {
+    const bctx = bgCache.getContext('2d');
+    const topY = getFloorY(NUM_FLOORS) - 85;
+    const totalH = BASE_Y - topY;
+
+    const bgGrad = bctx.createLinearGradient(0, topY, 0, BASE_Y);
+    bgGrad.addColorStop(0, '#dbeafe');
+    bgGrad.addColorStop(0.38, '#f8f6f2');
+    bgGrad.addColorStop(1, '#f3ece1');
+    bctx.fillStyle = bgGrad;
+    bctx.fillRect(BUILDING_LEFT, topY, BUILDING_RIGHT - BUILDING_LEFT, totalH);
+
+    // モールの柱
+    bctx.fillStyle = 'rgba(214, 198, 175, 0.24)';
+    const pillarXs = [165, 485, 555, 875];
+    for (const px of pillarXs) {
+      bctx.fillRect(px - 8, topY, 16, totalH);
+    }
+
+    // 天窓からの自然光（初回のみ生成してキャッシュ）
+    for (let i = 0; i < 4; i++) {
+      const rx = 240 + i * 195;
+      const rayGrad = bctx.createLinearGradient(rx, topY, rx + 70, BASE_Y);
+      rayGrad.addColorStop(0, 'rgba(255, 255, 255, 0.34)');
+      rayGrad.addColorStop(1, 'rgba(255, 255, 255, 0.0)');
+      bctx.fillStyle = rayGrad;
+      bctx.beginPath();
+      bctx.moveTo(rx, topY);
+      bctx.lineTo(rx + 55, topY);
+      bctx.lineTo(rx + 125, BASE_Y);
+      bctx.lineTo(rx + 45, BASE_Y);
+      bctx.closePath();
+      bctx.fill();
+    }
+  }
+
+  // エスカレーター描画（手すりアーチ修正＆ステップ描画のバッチ化）
   function drawEscalatorUnit(esc, beltOffset) {
     const isUp = esc.type === 'UP';
     const dx = esc.endX - esc.startX;
     const dy = esc.endY - esc.startY;
     const len = Math.hypot(dx, dy);
-    const ux = dx / len; // 乗り口 -> 降り口 の単位ベクトル
+    const ux = dx / len;
     const uy = dy / len;
-    const dirSign = Math.sign(dx) || 1; // +1: 右向き, -1: 左向き
 
     // 画面上向きの法線ベクトル
     let nx = -uy;
@@ -792,13 +835,10 @@
 
     const skirtThick = 6;
     const glassHeight = 16;
-    const handrailColor = isUp ? '#2563eb' : '#dc2626'; // 上り=青、下り=赤
+    const handrailColor = isUp ? '#2563eb' : '#dc2626';
     const handrailHighlight = isUp ? '#93c5fd' : '#fca5a5';
 
-    ctx.save();
-    ctx.globalAlpha = 0.94;
-
-    // 1. 下部ステンレス・スカートパネル（金属フレーム）
+    // 1. 下部ステンレス・スカートパネル
     ctx.fillStyle = '#94a3b8';
     ctx.strokeStyle = '#334155';
     ctx.lineWidth = 1.4;
@@ -812,95 +852,81 @@
     ctx.stroke();
 
     // 2. 強化ガラスの側面パネル
-    const p1x = esc.startX + nx * skirtThick;
-    const p1y = esc.startY + ny * skirtThick;
-    const p2x = esc.endX + nx * skirtThick;
-    const p2y = esc.endY + ny * skirtThick;
-    const p3x = esc.endX + nx * glassHeight;
-    const p3y = esc.endY + ny * glassHeight;
-    const p4x = esc.startX + nx * glassHeight;
-    const p4y = esc.startY + ny * glassHeight;
-
     ctx.fillStyle = 'rgba(224, 242, 254, 0.45)';
     ctx.beginPath();
-    ctx.moveTo(p1x, p1y);
-    ctx.lineTo(p2x, p2y);
-    ctx.lineTo(p3x, p3y);
-    ctx.lineTo(p4x, p4y);
+    ctx.moveTo(esc.startX + nx * skirtThick, esc.startY + ny * skirtThick);
+    ctx.lineTo(esc.endX + nx * skirtThick, esc.endY + ny * skirtThick);
+    ctx.lineTo(esc.endX + nx * glassHeight, esc.endY + ny * glassHeight);
+    ctx.lineTo(esc.startX + nx * glassHeight, esc.startY + ny * glassHeight);
     ctx.closePath();
     ctx.fill();
 
-    // ガラス面の斜め反射ハイライト線
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.72)';
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.moveTo(esc.startX + ux * 24 + nx * (skirtThick + 2), esc.startY + uy * 24 + ny * (skirtThick + 2));
-    ctx.lineTo(esc.startX + ux * 36 + nx * (glassHeight - 2), esc.startY + uy * 36 + ny * (glassHeight - 2));
-    ctx.moveTo(esc.endX - ux * 36 + nx * (skirtThick + 2), esc.endY - uy * 36 + ny * (skirtThick + 2));
-    ctx.lineTo(esc.endX - ux * 24 + nx * (glassHeight - 2), esc.endY - uy * 24 + ny * (glassHeight - 2));
-    ctx.stroke();
-
-    // 3. 踏み板（ステップ段差）＋ 足場先端の黄色警戒ライン
+    // 3. 踏み板（ステップ段差）＋ 先端黄色ライン（1パスにまとめて高速化）
     const stepSpacing = 12;
     const phase = ((beltOffset % stepSpacing) + stepSpacing) % stepSpacing;
     const numSteps = Math.floor(len / stepSpacing);
+    const tipOffsetX = dx >= 0 ? 4.2 : -4.2;
 
+    ctx.fillStyle = '#cbd5e1';
+    ctx.strokeStyle = '#334155';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+
+    const yellowSteps = [];
     for (let i = 0; i <= numSteps; i++) {
       const distAlong = i * stepSpacing + phase;
       if (distAlong < 4 || distAlong > len - 4) continue;
       const sx = esc.startX + ux * distAlong;
       const sy = esc.startY + uy * distAlong;
-
-      // ステップ本体（シルバーの踏み板）
-      ctx.fillStyle = '#cbd5e1';
-      ctx.strokeStyle = '#334155';
-      ctx.lineWidth = 1.2;
-      ctx.beginPath();
       ctx.rect(sx - 4.5, sy - 4, 9, 4);
-      ctx.fill();
-      ctx.stroke();
+      yellowSteps.push([sx + tipOffsetX, sy - 3.6, sx + tipOffsetX, sy - 0.4]);
+    }
+    ctx.fill();
+    ctx.stroke();
 
-      // 足場の先端（進行方向側のエッジ）だけに黄色い警戒ラインを描画
-      const tipX = dirSign > 0 ? sx + 4 : sx - 4;
+    // 黄色い先端ラインをまとめて描画
+    if (yellowSteps.length > 0) {
       ctx.strokeStyle = '#facc15';
       ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.moveTo(tipX, sy - 3.8);
-      ctx.lineTo(tipX, sy - 0.2);
+      for (let i = 0; i < yellowSteps.length; i++) {
+        const seg = yellowSteps[i];
+        ctx.moveTo(seg[0], seg[1]);
+        ctx.lineTo(seg[2], seg[3]);
+      }
       ctx.stroke();
     }
 
-    // 4. アーチ型ハンドレール（下部のリターン直線は床下に隠れるため描かず、上辺＋両端丸カーブのみ描画）
+    // 4. アーチ型ハンドレール（始点・終点の床面へきれいに折り返す曲線）
     const sTopX = esc.startX + nx * glassHeight;
     const sTopY = esc.startY + ny * glassHeight;
     const eTopX = esc.endX + nx * glassHeight;
     const eTopY = esc.endY + ny * glassHeight;
 
-    // 乗り口・降り口側へ丸くカーブして床の吸い込み口へ収まる制御点
-    const curveReach = 11 * dirSign;
-    const sCtrlX = sTopX - curveReach;
-    const sCtrlY = sTopY - 1;
-    const sEndX = esc.startX - curveReach * 0.9;
-    const sEndY = esc.startY - 3;
+    // 始点側：床面(startX - ux*7, startY - 3)から立ち上がりガラス上端(sTopX, sTopY)へカーブ
+    const sFootX = esc.startX - ux * 7;
+    const sFootY = esc.startY - 3;
+    const sElbowX = sFootX + nx * glassHeight * 0.85;
+    const sElbowY = sFootY + ny * glassHeight * 0.85;
 
-    const eCtrlX = eTopX + curveReach;
-    const eCtrlY = eTopY - 1;
-    const eEndX = esc.endX + curveReach * 0.9;
-    const eEndY = esc.endY - 3;
+    // 終点側：ガラス上端(eTopX, eTopY)から床面(endX + ux*7, endY - 3)へカーブ
+    const eFootX = esc.endX + ux * 7;
+    const eFootY = esc.endY - 3;
+    const eElbowX = eFootX + nx * glassHeight * 0.85;
+    const eElbowY = eFootY + ny * glassHeight * 0.85;
 
-    // 手すり本体（上り=青、下り=赤）
     ctx.strokeStyle = handrailColor;
     ctx.lineWidth = 3.8;
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
     ctx.beginPath();
-    ctx.moveTo(sEndX, sEndY);
-    ctx.quadraticCurveTo(sCtrlX, sCtrlY, sTopX, sTopY);
+    ctx.moveTo(sFootX, sFootY);
+    ctx.quadraticCurveTo(sElbowX, sElbowY, sTopX, sTopY);
     ctx.lineTo(eTopX, eTopY);
-    ctx.quadraticCurveTo(eCtrlX, eCtrlY, eEndX, eEndY);
+    ctx.quadraticCurveTo(eElbowX, eElbowY, eFootX, eFootY);
     ctx.stroke();
 
-    // 手すり上辺のツヤ（立体感ハイライト）
+    // 手すり上辺のハイライト
     ctx.strokeStyle = handrailHighlight;
     ctx.lineWidth = 1.1;
     ctx.beginPath();
@@ -908,14 +934,12 @@
     ctx.lineTo(eTopX, eTopY);
     ctx.stroke();
 
-    // 床面の手すり吸い込み口（インレットカバー）
+    // 床面の手すり吸い込み口
     ctx.fillStyle = '#334155';
-    ctx.fillRect(sEndX - 3, esc.startY - 5, 6, 5);
-    ctx.fillRect(eEndX - 3, esc.endY - 5, 6, 5);
+    ctx.fillRect(sFootX - 3, esc.startY - 5, 6, 5);
+    ctx.fillRect(eFootX - 3, esc.endY - 5, 6, 5);
 
-    ctx.restore();
-
-    // 5. 乗り口バッジ（手すり色と同じ青/赤）
+    // 5. 乗り口バッジ
     const badgeY = isUp ? esc.startY - 31 : esc.startY - 18;
     ctx.fillStyle = handrailColor;
     ctx.font = 'bold 10px sans-serif';
@@ -928,43 +952,10 @@
   function draw() {
     ctx.clearRect(0, 0, canvas.width, canvas.height);
 
-    const topY = getFloorY(NUM_FLOORS) - 85;
-    const totalH = BASE_Y - topY;
+    // キャッシュ済み背景を描画
+    ctx.drawImage(bgCache, 0, 0);
 
-    // ショッピングモール意識のカラー：天窓からのアトリウムスカイブルー × クリーンアイボリー × ウォームサンド
-    const bgGrad = ctx.createLinearGradient(0, topY, 0, BASE_Y);
-    bgGrad.addColorStop(0, '#dbeafe');
-    bgGrad.addColorStop(0.38, '#f8f6f2');
-    bgGrad.addColorStop(1, '#f3ece1');
-    ctx.fillStyle = bgGrad;
-    ctx.fillRect(BUILDING_LEFT, topY, BUILDING_RIGHT - BUILDING_LEFT, totalH);
-
-    // 吹き抜けアトリウムの柱・モール内装パネル（奥行き演出）
-    ctx.save();
-    ctx.fillStyle = 'rgba(214, 198, 175, 0.22)';
-    const pillarXs = [165, 485, 555, 875];
-    for (const px of pillarXs) {
-      ctx.fillRect(px - 8, topY, 16, totalH);
-    }
-
-    // 天窓から差し込む柔らかな自然光
-    for (let i = 0; i < 4; i++) {
-      const rx = 240 + i * 195;
-      const rayGrad = ctx.createLinearGradient(rx, topY, rx + 70, BASE_Y);
-      rayGrad.addColorStop(0, 'rgba(255, 255, 255, 0.34)');
-      rayGrad.addColorStop(1, 'rgba(255, 255, 255, 0.0)');
-      ctx.fillStyle = rayGrad;
-      ctx.beginPath();
-      ctx.moveTo(rx, topY);
-      ctx.lineTo(rx + 55, topY);
-      ctx.lineTo(rx + 125, BASE_Y);
-      ctx.lineTo(rx + 45, BASE_Y);
-      ctx.closePath();
-      ctx.fill();
-    }
-    ctx.restore();
-
-    // 左右エレベーターシャフト（ステンレス枠＆ワイヤー - 色維持）
+    // 左右エレベーターシャフト
     for (const elev of elevators) {
       const sx = elev.x - ELEVATOR_WIDTH / 2;
       const sy = getFloorY(NUM_FLOORS) - 78;
@@ -987,11 +978,10 @@
       ctx.strokeRect(sx, sy, ELEVATOR_WIDTH, sh);
     }
 
-    // 各階の床（モールのウォームストーン・タイル調）と階層ラベル・呼び出しランプ
+    // 各階の床と階層ラベル・呼び出しランプ
     for (let f = 1; f <= NUM_FLOORS; f++) {
       const y = getFloorY(f);
 
-      // モール風のベージュストーン床スラブ
       ctx.fillStyle = '#dfd3c3';
       ctx.fillRect(BUILDING_LEFT, y, BUILDING_RIGHT - BUILDING_LEFT, 7);
       ctx.strokeStyle = '#9c8870';
@@ -1001,7 +991,6 @@
       ctx.lineTo(BUILDING_RIGHT, y);
       ctx.stroke();
 
-      // 階数表示（モール案内サイン風の落ち着いたブロンズトーン）
       ctx.fillStyle = 'rgba(120, 90, 55, 0.18)';
       ctx.font = '800 32px sans-serif';
       ctx.textAlign = 'center';
@@ -1014,21 +1003,20 @@
           ? elev.x + ELEVATOR_WIDTH / 2 + 10
           : elev.x - ELEVATOR_WIDTH / 2 - 10;
 
-        ctx.save();
         if (isCalled) {
-          ctx.shadowColor = '#f59e0b';
-          ctx.shadowBlur = 10;
-          ctx.fillStyle = '#fbbf24';
-        } else {
-          ctx.fillStyle = '#94a3b8';
+          ctx.fillStyle = 'rgba(251, 191, 36, 0.35)';
+          ctx.beginPath();
+          ctx.arc(lampX, y - 34, 9.5, 0, Math.PI * 2);
+          ctx.fill();
         }
+
+        ctx.fillStyle = isCalled ? '#fbbf24' : '#94a3b8';
         ctx.beginPath();
         ctx.arc(lampX, y - 34, 5.5, 0, Math.PI * 2);
         ctx.fill();
         ctx.strokeStyle = '#475569';
         ctx.lineWidth = 1;
         ctx.stroke();
-        ctx.restore();
       }
     }
 
@@ -1051,7 +1039,7 @@
       drawEscalatorUnit(esc, beltOffset);
     }
 
-    // 左右エレベーター本体描画（ステンレス＆ガラス仕様 - 色維持）
+    // 左右エレベーター本体描画
     for (const elev of elevators) {
       const w = ELEVATOR_WIDTH - 6;
       const h = ELEVATOR_HEIGHT;
@@ -1167,6 +1155,7 @@
   }
 
   initEscalators();
+  buildBackgroundCache();
   requestAnimationFrame((ts) => {
     lastTimestamp = ts;
     gameLoop(ts);
