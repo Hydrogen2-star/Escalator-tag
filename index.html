@@ -1,13 +1,3 @@
-了解！
-
-* **エレベーター**: 左右に1基ずつ（合計2基）
-* **エスカレーター**: 建物の左寄りエリアと右寄りエリアに「ジグザグの塊」を2セット配置。各セットの中で**上りと下りのエスカレーターがX字（クロス）に重なる**デザインにして視認性と回遊性を高めた。
-
-そのまま `index.html` に貼り替えて使える。
-
-### `index.html`
-
-```html
 <!DOCTYPE html>
 <html lang="ja">
 <head>
@@ -22,8 +12,8 @@
       user-select: none;
     }
     body {
-      background-color: #12141a;
-      color: #e2e8f0;
+      background: linear-gradient(180deg, #7dd3fc 0%, #e0f2fe 55%, #f0fdfa 100%);
+      color: #0f172a;
       font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
       display: flex;
       flex-direction: column;
@@ -34,11 +24,11 @@
     }
     #game-wrapper {
       position: relative;
-      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.7);
-      border: 2px solid #2d3748;
-      border-radius: 8px;
+      box-shadow: 0 22px 55px rgba(2, 132, 199, 0.22), 0 4px 16px rgba(15, 23, 42, 0.12);
+      border: 2px solid rgba(255, 255, 255, 0.85);
+      border-radius: 12px;
       overflow: hidden;
-      background: #1a202c;
+      background: #f8fafc;
     }
     canvas {
       display: block;
@@ -48,42 +38,50 @@
       justify-content: space-between;
       align-items: center;
       width: 1040px;
-      padding: 10px 16px;
-      background: #1e2430;
-      border-bottom: 1px solid #2d3748;
+      padding: 10px 18px;
+      background: rgba(255, 255, 255, 0.92);
+      backdrop-filter: blur(8px);
+      border-bottom: 1px solid #cbd5e1;
       font-size: 15px;
+      font-weight: 600;
     }
     .stat-box span {
-      font-weight: bold;
-      color: #38bdf8;
-      font-size: 18px;
+      font-weight: 800;
+      color: #0284c7;
+      font-size: 19px;
       margin-left: 6px;
     }
+    .stat-box.best span {
+      color: #0d9488;
+    }
     .stat-box.danger span {
-      color: #f87171;
+      color: #e11d48;
     }
     #controls-hint {
       width: 1040px;
-      padding: 8px 16px;
-      background: #171c26;
-      color: #94a3b8;
+      padding: 8px 18px;
+      background: #f1f5f9;
+      color: #475569;
       font-size: 13px;
       display: flex;
       justify-content: space-between;
-      border-top: 1px solid #2d3748;
+      border-top: 1px solid #e2e8f0;
     }
     kbd {
-      background: #2d3748;
-      color: #f8fafc;
+      background: #ffffff;
+      color: #0f172a;
       padding: 2px 6px;
       border-radius: 4px;
       font-size: 12px;
-      border: 1px solid #4a5568;
+      font-weight: 700;
+      border: 1px solid #cbd5e1;
+      box-shadow: 0 1px 0 #cbd5e1;
     }
     #overlay {
       position: absolute;
       inset: 0;
-      background: rgba(15, 23, 42, 0.85);
+      background: rgba(240, 249, 255, 0.88);
+      backdrop-filter: blur(6px);
       display: flex;
       flex-direction: column;
       align-items: center;
@@ -95,37 +93,40 @@
       display: none;
     }
     #overlay h1 {
-      font-size: 42px;
+      font-size: 44px;
       letter-spacing: 3px;
-      color: #f8fafc;
+      color: #0369a1;
       margin-bottom: 10px;
-      text-shadow: 0 4px 12px rgba(0, 0, 0, 0.5);
+      text-shadow: 0 2px 10px rgba(14, 165, 233, 0.25);
     }
     #overlay p {
-      color: #cbd5e1;
+      color: #334155;
       margin-bottom: 24px;
-      line-height: 1.6;
-      max-width: 560px;
+      line-height: 1.7;
+      max-width: 580px;
+      font-weight: 500;
     }
     #final-score {
       font-size: 28px;
-      color: #fbbf24;
-      font-weight: bold;
+      color: #d97706;
+      font-weight: 800;
       margin-bottom: 20px;
     }
     button {
-      background: #3b82f6;
+      background: linear-gradient(135deg, #0ea5e9 0%, #0284c7 100%);
       color: white;
       border: none;
-      padding: 12px 32px;
+      padding: 13px 36px;
       font-size: 18px;
       font-weight: bold;
-      border-radius: 6px;
+      border-radius: 8px;
       cursor: pointer;
-      transition: background 0.15s, transform 0.1s;
+      box-shadow: 0 6px 18px rgba(2, 132, 199, 0.35);
+      transition: transform 0.12s, box-shadow 0.12s, filter 0.12s;
     }
     button:hover {
-      background: #2563eb;
+      filter: brightness(1.06);
+      box-shadow: 0 8px 22px rgba(2, 132, 199, 0.45);
     }
     button:active {
       transform: scale(0.97);
@@ -137,7 +138,7 @@
 <div id="game-wrapper">
   <div id="ui-bar">
     <div class="stat-box">SURVIVAL TIME: <span id="time-display">0.00</span>s</div>
-    <div class="stat-box">BEST: <span id="best-display">0.00</span>s</div>
+    <div class="stat-box best">BEST: <span id="best-display">0.00</span>s</div>
     <div class="stat-box danger">CHASERS: <span id="enemy-display">1</span></div>
   </div>
 
@@ -145,16 +146,16 @@
 
   <div id="controls-hint">
     <div><kbd>A</kbd><kbd>D</kbd> / <kbd>←</kbd><kbd>→</kbd> 移動</div>
-    <div><kbd>W</kbd> / <kbd>↑</kbd> エスカレーターに乗る ・ エレベーター呼出/搭乗</div>
+    <div><kbd>W</kbd> / <kbd>↑</kbd> 上り乗る・エレベーター呼出/搭乗 ｜ <kbd>S</kbd> / <kbd>↓</kbd> 下り乗る</div>
     <div><kbd>1</kbd>〜<kbd>5</kbd> エレベーター行先階指定</div>
   </div>
 
   <div id="overlay">
     <h1 id="overlay-title">MALL ESCAPE</h1>
     <p id="overlay-desc">
-      5階建てのビルで鬼から逃げ続けろ。<br>
-      左右の呼び出し式エレベーターと、2つのジグザグ・クロスエスカレーターを使い分けろ。<br>
-      エスカレーター乗車中の鬼には触れてもセーフ。
+      光あふれる5階建てアトリウムで鬼から逃げ切れ！<br>
+      左右のガラスエレベーターと、2つのジグザグ・クロスエスカレーターを駆け抜けろ。<br>
+      エスカレーター乗車中の鬼に触れてもセーフ。
     </p>
     <div id="final-score" class="hidden"></div>
     <button id="start-btn">START GAME</button>
@@ -184,15 +185,15 @@
   const BUILDING_RIGHT = 1005;
 
   // エレベーター設定 (左右に1基ずつ)
-  const ELEVATOR_WIDTH = 54;
-  const ELEVATOR_X_LEFT = 90;
-  const ELEVATOR_X_RIGHT = 950;
+  const ELEVATOR_WIDTH = 56;
+  const ELEVATOR_HEIGHT = 54;
+  const ELEVATOR_X_LEFT = 92;
+  const ELEVATOR_X_RIGHT = 948;
 
   // 1F入口(鬼スポーン位置)
-  const SPAWN_X = 875;
+  const SPAWN_X = 872;
 
   // エスカレーター配置 (ジグザグ・クロス型 2セット)
-  const ESCALATOR_SPAN_X = 140;
   const ESCALATOR_SPEED = 115; // px/sec
 
   // プレイヤー・敵パラメータ
@@ -228,14 +229,10 @@
     return BASE_Y - (floor - 1) * FLOOR_HEIGHT;
   }
 
-  // エスカレーターデータ生成
-  // 左ジグザグ系統(中心X=310付近) と 右ジグザグ系統(中心X=730付近) の2本を用意
-  // 各階で上りと下りがX字に交差しつつ、階ごとに左右へジグザグに振れる配置
+  // エスカレーターデータ生成 (2つのジグザグ・クロス系統)
   const escalators = [];
   function initEscalators() {
     escalators.length = 0;
-
-    // 2つのジグザグ系統の基準X座標
     const systems = [
       { baseLeft: 210, baseRight: 350 }, // 左側ジグザグ系統
       { baseLeft: 620, baseRight: 760 }, // 右側ジグザグ系統
@@ -243,13 +240,11 @@
 
     systems.forEach((sys) => {
       for (let f = 1; f < NUM_FLOORS; f++) {
-        // 奇数階と偶数階で向きを反転させてジグザグにする
         const isOdd = f % 2 === 1;
         const leftX = sys.baseLeft;
         const rightX = sys.baseRight;
 
         if (isOdd) {
-          // 上り: 左 -> 右 / 下り: 右 -> 左 (中央でX字に交差)
           escalators.push({
             type: 'UP',
             fromFloor: f,
@@ -269,7 +264,6 @@
             endY: getFloorY(f),
           });
         } else {
-          // 上り: 右 -> 左 / 下り: 左 -> 右 (ジグザグに折り返しながらX字に交差)
           escalators.push({
             type: 'UP',
             fromFloor: f,
@@ -303,6 +297,7 @@
       targetFloor: 1,
       state: 'IDLE', // IDLE, MOVING, DOOR_OPEN
       doorTimer: 0,
+      doorOpenRatio: 0, // 0(閉) 〜 1(開) のアニメーション用
       callQueue: [],
       speed: 180,
 
@@ -312,6 +307,7 @@
         this.y = getFloorY(1);
         this.state = 'IDLE';
         this.doorTimer = 0;
+        this.doorOpenRatio = 0;
         this.callQueue = [];
       },
 
@@ -366,11 +362,19 @@
             }
           }
         }
+
+        // ドア開閉アニメーション補間
+        const targetRatio = this.state === 'DOOR_OPEN' ? 1 : 0;
+        const animSpeed = 6.5;
+        if (this.doorOpenRatio < targetRatio) {
+          this.doorOpenRatio = Math.min(targetRatio, this.doorOpenRatio + animSpeed * dt);
+        } else if (this.doorOpenRatio > targetRatio) {
+          this.doorOpenRatio = Math.max(targetRatio, this.doorOpenRatio - animSpeed * dt);
+        }
       }
     };
   }
 
-  // 左右に1基ずつ配置
   const elevators = [
     createElevator('LEFT', ELEVATOR_X_LEFT),
     createElevator('RIGHT', ELEVATOR_X_RIGHT),
@@ -381,7 +385,7 @@
     x: 520,
     y: getFloorY(1),
     floor: 1,
-    state: 'WALKING', // WALKING, ESCALATOR, ELEVATOR
+    state: 'WALKING',
     escObj: null,
     escProgress: 0,
     elevObj: null,
@@ -407,31 +411,26 @@
       x: SPAWN_X,
       y: getFloorY(1),
       floor: 1,
-      state: 'WALKING', // WALKING, ESCALATOR, ELEVATOR
+      state: 'WALKING',
       escObj: null,
       escProgress: 0,
       elevObj: null,
       aiTimer: 0,
       targetGoal: null,
       elevTargetFloor: null,
-      noElevatorFloor: null // エレベーターで降りた階からは再びエレベーターに乗れない
+      noElevatorFloor: null
     });
     enemyDisplay.textContent = enemies.length;
   }
 
-  // 乗り口が同じX座標にある上り・下りエスカレーターを取得
   function getEscalatorsAtPlayer() {
     return escalators.filter(
       (e) => e.fromFloor === player.floor && Math.abs(player.x - e.startX) < 26
     );
   }
 
-  // アクションキー入力
-  // ・W / ↑ : エレベーター呼出・搭乗 / 上りエスカレーター乗車（上りがなければ下り）
-  // ・S / ↓ : 下りエスカレーター乗車（クロス地点で下りを選びたい時用）
   function handleActionKey(code) {
     if (player.state === 'WALKING') {
-      // 1. 左右のエレベーター判定
       if (code === 'KeyW' || code === 'ArrowUp') {
         for (const elev of elevators) {
           if (Math.abs(player.x - elev.x) < 34) {
@@ -447,7 +446,6 @@
         }
       }
 
-      // 2. エスカレーター乗車判定（同じX座標で上りと下りが重なっているため方向で優先選択）
       const candidates = getEscalatorsAtPlayer();
       if (candidates.length > 0) {
         let chosen = null;
@@ -523,7 +521,6 @@
         continue;
       }
 
-      // 選択肢1: この階から使えるエスカレーター
       for (const esc of escalators) {
         if (esc.fromFloor === curr.floor) {
           const walkTime = Math.abs(esc.startX - curr.x) / ENEMY_SPEED;
@@ -545,7 +542,6 @@
         }
       }
 
-      // 選択肢2: 左右2基のエレベーター
       const canUseElevatorOnThisFloor = !(curr.firstStep === null && enemy.noElevatorFloor === curr.floor);
 
       if (canUseElevatorOnThisFloor) {
@@ -573,14 +569,12 @@
     return bestPlan || { action: 'CHASE', x: targetX };
   }
 
-  // 更新処理
   function update(dt) {
     if (gameState !== 'PLAYING') return;
 
     survivalTime += dt;
     timeDisplay.textContent = survivalTime.toFixed(2);
 
-    // 敵のスポーン管理
     spawnTimer += dt;
     if (spawnTimer >= nextSpawnInterval) {
       spawnTimer = 0;
@@ -588,19 +582,15 @@
       nextSpawnInterval = Math.max(4.5, 9.5 - enemies.length * 0.6);
     }
 
-    // エレベーター更新
     for (const elev of elevators) {
       elev.update(dt);
     }
 
-    // プレイヤー更新
     updatePlayer(dt);
 
-    // 敵更新 & 当たり判定
     for (const enemy of enemies) {
       updateEnemy(enemy, dt);
 
-      // エスカレーター乗車中の鬼には触れてもセーフ
       if (enemy.state === 'ESCALATOR' || player.state === 'ESCALATOR') {
         continue;
       }
@@ -659,11 +649,11 @@
       if (elev.state === 'DOOR_OPEN') {
         if (keys['KeyA'] || keys['ArrowLeft']) {
           player.state = 'WALKING';
-          player.x = elev.x - 24;
+          player.x = elev.x - 26;
           player.elevObj = null;
         } else if (keys['KeyD'] || keys['ArrowRight']) {
           player.state = 'WALKING';
-          player.x = elev.x + 24;
+          player.x = elev.x + 26;
           player.elevObj = null;
         }
       }
@@ -735,14 +725,12 @@
       enemy.y = elev.y;
       enemy.floor = elev.currentFloor;
 
-      // 乗車時に確定した目的階（elevTargetFloor）でのみ降車する
       if (elev.state === 'DOOR_OPEN' && elev.currentFloor === enemy.elevTargetFloor) {
         enemy.state = 'WALKING';
-        enemy.x = elev.id === 'LEFT' ? elev.x + 26 : elev.x - 26;
+        enemy.x = elev.id === 'LEFT' ? elev.x + 28 : elev.x - 28;
         enemy.elevObj = null;
         enemy.targetGoal = null;
         enemy.elevTargetFloor = null;
-        // 降りた階からは再びエレベーターに乗れないようにする
         enemy.noElevatorFloor = enemy.floor;
       } else if (elev.state !== 'MOVING' && elev.targetFloor !== enemy.elevTargetFloor) {
         elev.requestFloor(enemy.elevTargetFloor);
@@ -758,7 +746,7 @@
       bestDisplay.textContent = bestTime.toFixed(2);
     }
     overlayTitle.textContent = 'CAUGHT!';
-    overlayDesc.textContent = '鬼に捕まってしまった…';
+    overlayDesc.textContent = '鬼に捕まってしまった…！次のルートを読み切ろう。';
     finalScore.textContent = `生存タイム: ${survivalTime.toFixed(2)} 秒`;
     finalScore.classList.remove('hidden');
     startBtn.textContent = 'RETRY';
@@ -787,144 +775,245 @@
   function draw() {
     ctx.clearRect(0, 0, canvas.width, canvas.height);
 
-    // ビル背景
-    ctx.fillStyle = '#181e29';
-    ctx.fillRect(BUILDING_LEFT, getFloorY(NUM_FLOORS) - 85, BUILDING_RIGHT - BUILDING_LEFT, BASE_Y - (getFloorY(NUM_FLOORS) - 85));
+    const topY = getFloorY(NUM_FLOORS) - 85;
+    const totalH = BASE_Y - topY;
 
-    // 左右エレベーターシャフト
+    // 爽快なアトリウム背景グラデーション
+    const bgGrad = ctx.createLinearGradient(0, topY, 0, BASE_Y);
+    bgGrad.addColorStop(0, '#e0f2fe');
+    bgGrad.addColorStop(0.55, '#f0f9ff');
+    bgGrad.addColorStop(1, '#f0fdfa');
+    ctx.fillStyle = bgGrad;
+    ctx.fillRect(BUILDING_LEFT, topY, BUILDING_RIGHT - BUILDING_LEFT, totalH);
+
+    // 吹き抜けの陽射し（ソフトな光筋）
+    ctx.save();
+    for (let i = 0; i < 4; i++) {
+      const rx = 240 + i * 195;
+      const rayGrad = ctx.createLinearGradient(rx, topY, rx + 70, BASE_Y);
+      rayGrad.addColorStop(0, 'rgba(255, 255, 255, 0.48)');
+      rayGrad.addColorStop(1, 'rgba(255, 255, 255, 0.0)');
+      ctx.fillStyle = rayGrad;
+      ctx.beginPath();
+      ctx.moveTo(rx, topY);
+      ctx.lineTo(rx + 55, topY);
+      ctx.lineTo(rx + 125, BASE_Y);
+      ctx.lineTo(rx + 45, BASE_Y);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
+
+    // 左右エレベーターシャフト（シースルーガラス枠＋ケーブル）
     for (const elev of elevators) {
-      ctx.fillStyle = '#0f131a';
-      ctx.fillRect(elev.x - ELEVATOR_WIDTH / 2, getFloorY(NUM_FLOORS) - 80, ELEVATOR_WIDTH, BASE_Y - (getFloorY(NUM_FLOORS) - 80));
-      ctx.strokeStyle = '#334155';
+      const sx = elev.x - ELEVATOR_WIDTH / 2;
+      const sy = getFloorY(NUM_FLOORS) - 78;
+      const sh = BASE_Y - sy;
+
+      // シャフト内部
+      ctx.fillStyle = 'rgba(186, 230, 253, 0.35)';
+      ctx.fillRect(sx, sy, ELEVATOR_WIDTH, sh);
+
+      // 昇降ワイヤーケーブル
+      ctx.strokeStyle = '#94a3b8';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(elev.x - 5, sy);
+      ctx.lineTo(elev.x - 5, elev.y - ELEVATOR_HEIGHT);
+      ctx.moveTo(elev.x + 5, sy);
+      ctx.lineTo(elev.x + 5, elev.y - ELEVATOR_HEIGHT);
+      ctx.stroke();
+
+      // シャフト外枠
+      ctx.strokeStyle = '#7dd3fc';
       ctx.lineWidth = 2;
-      ctx.strokeRect(elev.x - ELEVATOR_WIDTH / 2, getFloorY(NUM_FLOORS) - 80, ELEVATOR_WIDTH, BASE_Y - (getFloorY(NUM_FLOORS) - 80));
+      ctx.strokeRect(sx, sy, ELEVATOR_WIDTH, sh);
     }
 
     // 各階の床と階層ラベル・呼び出しランプ
     for (let f = 1; f <= NUM_FLOORS; f++) {
       const y = getFloorY(f);
 
-      ctx.strokeStyle = '#475569';
-      ctx.lineWidth = 4;
+      // 床スラブ（立体感のあるライトグレー＆ホワイトライン）
+      ctx.fillStyle = '#e2e8f0';
+      ctx.fillRect(BUILDING_LEFT, y, BUILDING_RIGHT - BUILDING_LEFT, 6);
+      ctx.strokeStyle = '#94a3b8';
+      ctx.lineWidth = 2;
       ctx.beginPath();
       ctx.moveTo(BUILDING_LEFT, y);
       ctx.lineTo(BUILDING_RIGHT, y);
       ctx.stroke();
 
-      ctx.fillStyle = 'rgba(148, 163, 184, 0.16)';
-      ctx.font = 'bold 30px sans-serif';
+      // 階数表示
+      ctx.fillStyle = 'rgba(14, 116, 144, 0.14)';
+      ctx.font = '800 32px sans-serif';
       ctx.textAlign = 'center';
       ctx.fillText(`${f}F`, 485, y - 16);
       ctx.textAlign = 'left';
 
+      // 呼び出しボタンランプ
       for (const elev of elevators) {
         const isCalled = elev.callQueue.includes(f) || (elev.state === 'MOVING' && elev.targetFloor === f);
         const lampX = elev.id === 'LEFT'
           ? elev.x + ELEVATOR_WIDTH / 2 + 10
           : elev.x - ELEVATOR_WIDTH / 2 - 10;
-        ctx.fillStyle = isCalled ? '#f59e0b' : '#334155';
+
+        ctx.save();
+        if (isCalled) {
+          ctx.shadowColor = '#f59e0b';
+          ctx.shadowBlur = 10;
+          ctx.fillStyle = '#fbbf24';
+        } else {
+          ctx.fillStyle = '#cbd5e1';
+        }
         ctx.beginPath();
-        ctx.arc(lampX, y - 35, 5, 0, Math.PI * 2);
+        ctx.arc(lampX, y - 34, 5.5, 0, Math.PI * 2);
         ctx.fill();
+        ctx.strokeStyle = '#64748b';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+        ctx.restore();
       }
     }
 
-    // 1F入口 (鬼のスポーン地点)
+    // 1F入口 (鬼のスポーンゲート)
     const f1Y = getFloorY(1);
-    ctx.fillStyle = '#7f1d1d';
-    ctx.fillRect(SPAWN_X - 21, f1Y - 56, 42, 56);
-    ctx.strokeStyle = '#ef4444';
-    ctx.lineWidth = 2;
-    ctx.strokeRect(SPAWN_X - 21, f1Y - 56, 42, 56);
-    ctx.fillStyle = '#fca5a5';
+    ctx.fillStyle = '#ffe4e6';
+    ctx.fillRect(SPAWN_X - 22, f1Y - 58, 44, 58);
+    ctx.strokeStyle = '#f43f5e';
+    ctx.lineWidth = 2.5;
+    ctx.strokeRect(SPAWN_X - 22, f1Y - 58, 44, 58);
+    ctx.fillStyle = '#e11d48';
     ctx.font = 'bold 10px sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText('SPAWN', SPAWN_X, f1Y - 62);
+    ctx.fillText('GATE', SPAWN_X, f1Y - 64);
     ctx.textAlign = 'left';
 
-    // エスカレーター描画 (2つのジグザグ・クロス系統)
+    // エスカレーター描画（手すり＋ステップ＋流れるライン）
     const beltOffset = (performance.now() / 1000) * ESCALATOR_SPEED;
     for (const esc of escalators) {
       const isUp = esc.type === 'UP';
-      // クロスした2本が視認しやすいよう少し透過させて重ねる
+      const mainColor = isUp ? '#0ea5e9' : '#f97316';
+      const railColor = isUp ? '#38bdf8' : '#fb923c';
+      const stepColor = isUp ? '#e0f2fe' : '#ffedd5';
+
       ctx.save();
-      ctx.globalAlpha = 0.85;
-      ctx.strokeStyle = isUp ? '#0284c7' : '#d97706';
+      ctx.globalAlpha = 0.9;
+
+      // ベースフレーム
+      ctx.strokeStyle = '#64748b';
+      ctx.lineWidth = 11;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(esc.startX, esc.startY);
+      ctx.lineTo(esc.endX, esc.endY);
+      ctx.stroke();
+
+      // トレッド（上り: 水色 / 下り: フレッシュオレンジ）
+      ctx.strokeStyle = mainColor;
       ctx.lineWidth = 7;
       ctx.beginPath();
       ctx.moveTo(esc.startX, esc.startY);
       ctx.lineTo(esc.endX, esc.endY);
       ctx.stroke();
 
-      ctx.strokeStyle = isUp ? '#7dd3fc' : '#fcd34d';
+      // 動くステップアニメーション
+      ctx.strokeStyle = stepColor;
       ctx.lineWidth = 2.5;
-      ctx.setLineDash([7, 11]);
-      ctx.lineDashOffset = -beltOffset;
+      ctx.setLineDash([6, 10]);
+      ctx.lineDashOffset = isUp ? -beltOffset : beltOffset;
       ctx.beginPath();
       ctx.moveTo(esc.startX, esc.startY);
       ctx.lineTo(esc.endX, esc.endY);
       ctx.stroke();
+      ctx.setLineDash([]);
+
+      // 上部ハンドレール（手すり）
+      const railOffsetY = -7;
+      ctx.strokeStyle = railColor;
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.moveTo(esc.startX, esc.startY + railOffsetY);
+      ctx.lineTo(esc.endX, esc.endY + railOffsetY);
+      ctx.stroke();
+
       ctx.restore();
 
-      // 乗り口バッジ (上りは上段・下りは下段に表示して重なりを防止)
-      ctx.fillStyle = isUp ? '#38bdf8' : '#fbbf24';
+      // 乗り口バッジ
+      const badgeY = isUp ? esc.startY - 25 : esc.startY - 12;
+      ctx.fillStyle = isUp ? '#0284c7' : '#ea580c';
       ctx.font = 'bold 10px sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText(
-        isUp ? '▲UP' : '▼DN',
-        esc.startX,
-        isUp ? esc.startY - 22 : esc.startY - 10
-      );
+      ctx.fillText(isUp ? '▲UP' : '▼DN', esc.startX, badgeY);
       ctx.textAlign = 'left';
     }
 
-    // 左右エレベーター本体描画
+    // 左右エレベーター本体描画（ガラスキャビン＋開閉ドア＋階数表示）
     for (const elev of elevators) {
-      const elevTop = elev.y - 52;
-      ctx.fillStyle = elev.state === 'DOOR_OPEN' ? '#1e3a8a' : '#334155';
-      ctx.fillRect(elev.x - ELEVATOR_WIDTH / 2 + 3, elevTop, ELEVATOR_WIDTH - 6, 52);
-      ctx.strokeStyle = elev.state === 'DOOR_OPEN' ? '#60a5fa' : '#94a3b8';
-      ctx.lineWidth = 2;
-      ctx.strokeRect(elev.x - ELEVATOR_WIDTH / 2 + 3, elevTop, ELEVATOR_WIDTH - 6, 52);
+      const w = ELEVATOR_WIDTH - 6;
+      const h = ELEVATOR_HEIGHT;
+      const left = elev.x - w / 2;
+      const top = elev.y - h;
 
-      ctx.fillStyle = '#f8fafc';
-      ctx.font = 'bold 11px sans-serif';
+      // キャビン背景（ガラス調）
+      ctx.fillStyle = elev.state === 'DOOR_OPEN'
+        ? 'rgba(224, 242, 254, 0.92)'
+        : 'rgba(186, 230, 253, 0.78)';
+      ctx.fillRect(left, top, w, h);
+
+      // 左右のスライドドア（doorOpenRatio に応じて左右に開く）
+      const halfDoorW = (w / 2) * (1 - elev.doorOpenRatio * 0.85);
+      ctx.fillStyle = '#38bdf8';
+      ctx.fillRect(left, top + 6, halfDoorW, h - 8);
+      ctx.fillRect(left + w - halfDoorW, top + 6, halfDoorW, h - 8);
+
+      // 外枠フレーム
+      ctx.strokeStyle = elev.state === 'DOOR_OPEN' ? '#0284c7' : '#0369a1';
+      ctx.lineWidth = 2.5;
+      ctx.strokeRect(left, top, w, h);
+
+      // 上部デジタルインジケーター
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(left + 4, top - 14, w - 8, 13);
+      ctx.fillStyle = elev.state === 'DOOR_OPEN' ? '#4ade80' : '#38bdf8';
+      ctx.font = 'bold 9px monospace';
       ctx.textAlign = 'center';
-      if (elev.state === 'DOOR_OPEN') {
-        ctx.fillText('OPEN', elev.x, elevTop - 5);
-      } else if (elev.state === 'MOVING') {
-        ctx.fillText(`→${elev.targetFloor}F`, elev.x, elevTop - 5);
-      }
+      const statusText = elev.state === 'DOOR_OPEN'
+        ? `${elev.currentFloor}F OPEN`
+        : elev.state === 'MOVING'
+          ? `→${elev.targetFloor}F`
+          : `${elev.currentFloor}F`;
+      ctx.fillText(statusText, elev.x, top - 4);
       ctx.textAlign = 'left';
     }
 
-    // プレイヤー描画
-    drawCharacter(player.x, player.y, '#38bdf8', '#0284c7', 'YOU');
+    // プレイヤー描画（爽快なターコイズ/スカイブルー）
+    drawCharacter(player.x, player.y, '#0ea5e9', '#0369a1', 'YOU');
 
     // 操作ガイド表示
-    if (player.state === 'ELEVATOR') {
-      ctx.fillStyle = '#fef08a';
+    if (player.state === 'ELEVATOR' && player.elevObj) {
+      ctx.fillStyle = '#0369a1';
       ctx.font = 'bold 12px sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText('[1-5]階選択 / [←→]降りる', player.x, player.y - 62);
+      ctx.fillText('[1-5]階選択 / [←→]降りる', player.x, player.y - 68);
       ctx.textAlign = 'left';
     } else if (player.state === 'WALKING') {
       const nearElev = elevators.some((e) => Math.abs(player.x - e.x) < 34);
       const escList = getEscalatorsAtPlayer();
       if (nearElev) {
-        ctx.fillStyle = '#a7f3d0';
+        ctx.fillStyle = '#047857';
         ctx.font = 'bold 12px sans-serif';
         ctx.textAlign = 'center';
-        ctx.fillText('[W / ↑]', player.x, player.y - 44);
+        ctx.fillText('[W / ↑]', player.x, player.y - 45);
         ctx.textAlign = 'left';
       } else if (escList.length > 0) {
         const hasUp = escList.some((e) => e.type === 'UP');
         const hasDown = escList.some((e) => e.type === 'DOWN');
         const hint = hasUp && hasDown ? '[W]上 / [S]下' : '[W / ↑]';
-        ctx.fillStyle = '#a7f3d0';
+        ctx.fillStyle = '#047857';
         ctx.font = 'bold 12px sans-serif';
         ctx.textAlign = 'center';
-        ctx.fillText(hint, player.x, player.y - 44);
+        ctx.fillText(hint, player.x, player.y - 45);
         ctx.textAlign = 'left';
       }
     }
@@ -933,22 +1022,30 @@
     for (const enemy of enemies) {
       const isRidingEsc = enemy.state === 'ESCALATOR';
       ctx.save();
-      if (isRidingEsc) ctx.globalAlpha = 0.65;
-      drawCharacter(enemy.x, enemy.y, '#ef4444', '#991b1b', '鬼');
+      if (isRidingEsc) ctx.globalAlpha = 0.6;
+      drawCharacter(enemy.x, enemy.y, '#f43f5e', '#9f1239', '鬼');
       ctx.restore();
     }
   }
 
   function drawCharacter(x, y, fillColor, strokeColor, label) {
+    // 影
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.14)';
+    ctx.beginPath();
+    ctx.ellipse(x, y + 1, ENTITY_W * 0.55, 3, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 体
     ctx.fillStyle = fillColor;
     ctx.strokeStyle = strokeColor;
     ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.roundRect(x - ENTITY_W / 2, y - ENTITY_H, ENTITY_W, ENTITY_H, 4);
+    ctx.roundRect(x - ENTITY_W / 2, y - ENTITY_H, ENTITY_W, ENTITY_H, 5);
     ctx.fill();
     ctx.stroke();
 
-    ctx.fillStyle = '#ffffff';
+    // ラベル
+    ctx.fillStyle = '#0f172a';
     ctx.font = 'bold 10px sans-serif';
     ctx.textAlign = 'center';
     ctx.fillText(label, x, y - ENTITY_H - 4);
@@ -975,8 +1072,3 @@
 </script>
 </body>
 </html>
-
-```
-
-**操作のポイント:**
-上りと下りのエスカレーターが同じ乗り口に重なっているため、**`W`（または`↑`）で上り**、**`S`（または`↓`）で下り**に乗り分けられるようにしています。
