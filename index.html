@@ -576,7 +576,6 @@
   function update(dt) {
     if (gameState === 'COUNTDOWN') {
       countdownTimer -= dt;
-      // カウントダウン中もプレイヤー＆エレベーターを動かせる
       for (const elev of elevators) {
         elev.update(dt);
       }
@@ -857,7 +856,7 @@
     }
   }
 
-  // エスカレーター描画（青・赤手すりの彩度を少し落とした落ち着いたトーン）
+  // エスカレーター描画（背景になじむスモーキー＆落ち着いた赤・青手すり）
   function drawEscalatorUnit(esc, beltOffset) {
     const isUp = esc.type === 'UP';
     const dx = esc.endX - esc.startX;
@@ -875,8 +874,8 @@
 
     const skirtThick = 6;
     const glassHeight = 16;
-    const handrailColor = isUp ? '#3b6fd8' : '#c84b4b';
-    const handrailHighlight = isUp ? '#9bb8f0' : '#e89b9b';
+    const handrailColor = isUp ? '#4a73b8' : '#b85858';
+    const handrailHighlight = isUp ? '#b5c9eb' : '#e2b4b4';
 
     // 1. 下部ステンレス・スカートパネル
     ctx.fillStyle = '#94a3b8';
@@ -1046,12 +1045,12 @@
     ctx.stroke();
 
     // 6. 前面枠
-    ctx.strokeStyle = '#c84b4b';
+    ctx.strokeStyle = '#b85858';
     ctx.lineWidth = 2.5;
     ctx.strokeRect(frontLeft, frontTop, GATE_W, GATE_H);
 
     // ラベル
-    ctx.fillStyle = '#9f2c2c';
+    ctx.fillStyle = '#964242';
     ctx.font = 'bold 10px sans-serif';
     ctx.textAlign = 'center';
     ctx.fillText('GATE', SPAWN_X, frontTop - 6);
@@ -1274,7 +1273,6 @@
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
 
-    // 細いシルバーライン
     const lineHalfW = label === 'START' ? 148 : 58;
     ctx.strokeStyle = '#cbd5e1';
     ctx.lineWidth = 2;
@@ -1285,7 +1283,6 @@
     ctx.lineTo(cx + lineHalfW, cy + 54);
     ctx.stroke();
 
-    // サブラベル（太文字斜体・青系＋シルバー枠）
     ctx.font = 'italic 800 13px "Segoe UI", sans-serif';
     ctx.lineWidth = 3;
     ctx.strokeStyle = '#cbd5e1';
@@ -1293,7 +1290,6 @@
     ctx.fillStyle = '#2563eb';
     ctx.fillText(subLabel, cx, cy - 68);
 
-    // メインの数字 / START（少し大きめ・太文字斜体の青系・枠だけシルバー）
     ctx.font = label === 'START'
       ? 'italic 900 74px "Segoe UI", sans-serif'
       : 'italic 900 88px "Segoe UI", sans-serif';
