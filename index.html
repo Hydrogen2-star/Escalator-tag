@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>MALL ESCAPE - 2Dサバイバル鬼ごっこ</title>
   <style>
     * {
@@ -10,45 +10,57 @@
       margin: 0;
       padding: 0;
       user-select: none;
+      -webkit-user-select: none;
+      -webkit-touch-callout: none;
     }
-    body {
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      touch-action: none;
       background: linear-gradient(180deg, #bae6fd 0%, #f5efe6 55%, #e6dccb 100%);
       color: #292524;
       font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+    }
+    body {
       display: flex;
       flex-direction: column;
       align-items: center;
       justify-content: center;
-      min-height: 100vh;
-      overflow: hidden;
+      padding: 6px;
     }
     #game-wrapper {
       position: relative;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      width: 100%;
+      max-width: 1040px;
+      max-height: 100%;
       box-shadow: 0 22px 55px rgba(120, 90, 50, 0.2), 0 4px 16px rgba(28, 25, 23, 0.14);
       border: 2px solid rgba(255, 255, 255, 0.9);
       border-radius: 12px;
       overflow: hidden;
       background: #faf7f2;
     }
-    canvas {
-      display: block;
-    }
     #ui-bar {
       display: flex;
       justify-content: space-between;
       align-items: center;
-      width: 1040px;
-      padding: 10px 18px;
+      width: 100%;
+      padding: 6px 14px;
       background: #fffcf7;
       border-bottom: 1px solid #e7dccb;
-      font-size: 15px;
+      font-size: clamp(11px, 1.5vw, 15px);
       font-weight: 600;
+      flex-shrink: 0;
     }
     .stat-box span {
       font-weight: 800;
       color: #0284c7;
-      font-size: 19px;
-      margin-left: 6px;
+      font-size: clamp(14px, 2vw, 19px);
+      margin-left: 5px;
     }
     .stat-box.best span {
       color: #b45309;
@@ -56,22 +68,42 @@
     .stat-box.danger span {
       color: #dc2626;
     }
+    #canvas-container {
+      position: relative;
+      width: 100%;
+      flex: 1 1 auto;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 0;
+      overflow: hidden;
+      background: #faf7f2;
+    }
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      touch-action: none;
+    }
     #controls-hint {
-      width: 1040px;
-      padding: 8px 18px;
+      width: 100%;
+      padding: 5px 14px;
       background: #efe6d8;
       color: #44403c;
-      font-size: 13px;
+      font-size: clamp(10px, 1.25vw, 13px);
       display: flex;
       justify-content: space-between;
+      gap: 8px;
       border-top: 1px solid #dfd3c0;
+      flex-shrink: 0;
     }
     kbd {
       background: #fffcf7;
       color: #1c1917;
-      padding: 2px 6px;
+      padding: 1px 5px;
       border-radius: 4px;
-      font-size: 12px;
+      font-size: clamp(9px, 1.15vw, 12px);
       font-weight: 700;
       border: 1px solid #a8a29e;
       box-shadow: 0 1px 0 #a8a29e;
@@ -85,36 +117,38 @@
       align-items: center;
       justify-content: center;
       text-align: center;
+      padding: 16px;
       z-index: 10;
     }
     #overlay.hidden {
       display: none;
     }
     #overlay h1 {
-      font-size: 44px;
+      font-size: clamp(26px, 4.5vw, 44px);
       letter-spacing: 3px;
       color: #0369a1;
-      margin-bottom: 10px;
+      margin-bottom: 8px;
     }
     #overlay p {
       color: #44403c;
-      margin-bottom: 24px;
-      line-height: 1.7;
-      max-width: 580px;
+      margin-bottom: 18px;
+      line-height: 1.65;
+      max-width: 600px;
+      font-size: clamp(12px, 1.6vw, 15px);
       font-weight: 500;
     }
     #final-score {
-      font-size: 28px;
+      font-size: clamp(18px, 2.8vw, 28px);
       color: #b45309;
       font-weight: 800;
-      margin-bottom: 20px;
+      margin-bottom: 14px;
     }
     button {
       background: linear-gradient(135deg, #0284c7 0%, #0369a1 100%);
       color: white;
       border: none;
-      padding: 13px 36px;
-      font-size: 18px;
+      padding: 10px 28px;
+      font-size: clamp(14px, 2vw, 18px);
       font-weight: bold;
       border-radius: 8px;
       cursor: pointer;
@@ -139,23 +173,25 @@
     <div class="stat-box danger">CHASERS: <span id="enemy-display">0</span></div>
   </div>
 
-  <canvas id="gameCanvas" width="1040" height="620"></canvas>
+  <div id="canvas-container">
+    <canvas id="gameCanvas" width="1040" height="620"></canvas>
 
-  <div id="controls-hint">
-    <div><kbd>A</kbd><kbd>D</kbd> / <kbd>←</kbd><kbd>→</kbd> 移動・エレベーター降車</div>
-    <div><kbd>W</kbd> / <kbd>↑</kbd> 上り乗る・エレベーター乗る/呼ぶ ｜ <kbd>S</kbd> / <kbd>↓</kbd> 下り乗る</div>
-    <div>EV内: <kbd>W</kbd><kbd>S</kbd> / <kbd>↑</kbd><kbd>↓</kbd> で階を合わせ1秒キープで発進</div>
+    <div id="overlay">
+      <h1 id="overlay-title">MALL ESCAPE</h1>
+      <p id="overlay-desc">
+        吹き抜けショッピングモールで鬼から逃げ切れ！<br>
+        ティール手すりが「上り」、アンバー手すりが「下り」のエスカレーター。<br>
+        PCはキーボード、スマホ横画面は画面タッチの丸スティック1つで操作可能。
+      </p>
+      <div id="final-score" class="hidden"></div>
+      <button id="start-btn">START GAME</button>
+    </div>
   </div>
 
-  <div id="overlay">
-    <h1 id="overlay-title">MALL ESCAPE</h1>
-    <p id="overlay-desc">
-      吹き抜けショッピングモールで鬼から逃げ切れ！<br>
-      ティール手すりが「上り」、アンバー手すりが「下り」のエスカレーター。<br>
-      エスカレーター乗車中の鬼に触れてもセーフ。
-    </p>
-    <div id="final-score" class="hidden"></div>
-    <button id="start-btn">START GAME</button>
+  <div id="controls-hint">
+    <div><kbd>A</kbd><kbd>D</kbd> / <kbd>←</kbd><kbd>→</kbd> 移動・降車</div>
+    <div><kbd>W</kbd><kbd>S</kbd> / <kbd>↑</kbd><kbd>↓</kbd> 乗降・EV照準(1秒キープで発進)</div>
+    <div>スマホ: 画面タッチの丸スティック左右で移動・上下で乗降/EV照準</div>
   </div>
 </div>
 
@@ -203,6 +239,25 @@
   const ENTITY_W = 20;
   const ENTITY_H = 34;
 
+  // フローティング丸スティック状態（キャンバス論理座標系）
+  const STICK_MAX_RADIUS = 58;
+  const STICK_KNOB_RADIUS = 23;
+  const STICK_DEADZONE = 12;
+  const STICK_VERTICAL_TRIGGER = 28;
+
+  const stick = {
+    active: false,
+    pointerId: null,
+    originX: 0,
+    originY: 0,
+    knobX: 0,
+    knobY: 0,
+    nx: 0, // -1 .. 1
+    ny: 0, // -1 .. 1 (上が負、下が正)
+    vLatched: 'NONE', // 'NONE', 'UP', 'DOWN'
+    vRepeatCooldown: 0
+  };
+
   // ゲーム状態
   let gameState = 'MENU'; // MENU, COUNTDOWN, PLAYING, GAMEOVER
   let countdownTimer = 0;
@@ -227,6 +282,126 @@
   window.addEventListener('keyup', (e) => {
     keys[e.code] = false;
   });
+
+  // 画面座標 -> キャンバス論理座標変換（object-fit: contain 対応）
+  function clientToCanvasCoords(clientX, clientY) {
+    const rect = canvas.getBoundingClientRect();
+    const canvasAspect = canvas.width / canvas.height;
+    const rectAspect = rect.width / rect.height;
+
+    let drawW = rect.width;
+    let drawH = rect.height;
+    let offsetX = rect.left;
+    let offsetY = rect.top;
+
+    if (rectAspect > canvasAspect) {
+      drawW = rect.height * canvasAspect;
+      offsetX = rect.left + (rect.width - drawW) / 2;
+    } else {
+      drawH = rect.width / canvasAspect;
+      offsetY = rect.top + (rect.height - drawH) / 2;
+    }
+
+    const x = ((clientX - offsetX) / drawW) * canvas.width;
+    const y = ((clientY - offsetY) / drawH) * canvas.height;
+    return {
+      x: Math.max(0, Math.min(canvas.width, x)),
+      y: Math.max(0, Math.min(canvas.height, y))
+    };
+  }
+
+  function resetStick() {
+    stick.active = false;
+    stick.pointerId = null;
+    stick.nx = 0;
+    stick.ny = 0;
+    stick.vLatched = 'NONE';
+    stick.vRepeatCooldown = 0;
+  }
+
+  function updateStickVector(pt) {
+    const dx = pt.x - stick.originX;
+    const dy = pt.y - stick.originY;
+    const dist = Math.hypot(dx, dy);
+
+    if (dist > STICK_MAX_RADIUS && dist > 0) {
+      stick.knobX = stick.originX + (dx / dist) * STICK_MAX_RADIUS;
+      stick.knobY = stick.originY + (dy / dist) * STICK_MAX_RADIUS;
+    } else {
+      stick.knobX = pt.x;
+      stick.knobY = pt.y;
+    }
+
+    const clampedDx = stick.knobX - stick.originX;
+    const clampedDy = stick.knobY - stick.originY;
+
+    if (Math.abs(clampedDx) < STICK_DEADZONE) {
+      stick.nx = 0;
+    } else {
+      const signX = Math.sign(clampedDx);
+      const magX = (Math.abs(clampedDx) - STICK_DEADZONE) / (STICK_MAX_RADIUS - STICK_DEADZONE);
+      stick.nx = signX * Math.min(1, Math.max(0, magX));
+    }
+
+    stick.ny = clampedDy / STICK_MAX_RADIUS;
+
+    // 上下方向のエッジ＆再トリガー判定
+    if (gameState === 'PLAYING' || gameState === 'COUNTDOWN') {
+      if (clampedDy <= -STICK_VERTICAL_TRIGGER) {
+        if (stick.vLatched !== 'UP') {
+          stick.vLatched = 'UP';
+          stick.vRepeatCooldown = 0.24;
+          handleActionKey('ArrowUp');
+        }
+      } else if (clampedDy >= STICK_VERTICAL_TRIGGER) {
+        if (stick.vLatched !== 'DOWN') {
+          stick.vLatched = 'DOWN';
+          stick.vRepeatCooldown = 0.24;
+          handleActionKey('ArrowDown');
+        }
+      } else if (Math.abs(clampedDy) < STICK_DEADZONE) {
+        stick.vLatched = 'NONE';
+      }
+    }
+  }
+
+  canvas.addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    if (stick.active) return;
+    e.preventDefault();
+
+    const pt = clientToCanvasCoords(e.clientX, e.clientY);
+    stick.active = true;
+    stick.pointerId = e.pointerId;
+    stick.originX = pt.x;
+    stick.originY = pt.y;
+    stick.knobX = pt.x;
+    stick.knobY = pt.y;
+    stick.nx = 0;
+    stick.ny = 0;
+    stick.vLatched = 'NONE';
+    stick.vRepeatCooldown = 0;
+
+    try {
+      canvas.setPointerCapture(e.pointerId);
+    } catch (_) {}
+  });
+
+  canvas.addEventListener('pointermove', (e) => {
+    if (!stick.active || e.pointerId !== stick.pointerId) return;
+    e.preventDefault();
+    const pt = clientToCanvasCoords(e.clientX, e.clientY);
+    updateStickVector(pt);
+  });
+
+  function onPointerRelease(e) {
+    if (!stick.active || e.pointerId !== stick.pointerId) return;
+    e.preventDefault();
+    resetStick();
+  }
+
+  canvas.addEventListener('pointerup', onPointerRelease);
+  canvas.addEventListener('pointercancel', onPointerRelease);
 
   // 床のY座標取得 (floor: 1〜5)
   function getFloorY(floor) {
@@ -301,7 +476,6 @@
     escProgress: 0,
     elevObj: null,
     elevExitCooldown: 0,
-    // エレベーター内の行先照準選択用
     elevAimFloor: 1,
     elevAimHoldTimer: 0,
     elevHasMovedAim: false,
@@ -335,7 +509,6 @@
       this.elevHasMovedAim = false;
       this.elevDecisionTimer = 0;
       this.elevConfirmedDest = null;
-      // 搭乗直後は行先を選ぶ間ドアが閉まっている状態にする（3秒ルール開始）
       elev.state = 'IDLE';
       elev.doorTimer = 0;
       elev.closedIdleTimer = 0;
@@ -352,10 +525,10 @@
       y: getFloorY(1),
       currentFloor: 1,
       targetFloor: 1,
-      state: 'IDLE', // IDLE, MOVING, DOOR_OPEN
+      state: 'IDLE',
       doorTimer: 0,
       doorOpenRatio: 0,
-      closedIdleTimer: 0, // ドア閉鎖＆同階停止中の累積時間
+      closedIdleTimer: 0,
       callQueue: [],
       speed: 180,
 
@@ -376,7 +549,6 @@
         return playerInside || enemyInside;
       },
 
-      // 外部呼び出し（先着順キュー末尾へ）
       requestFloor(floor) {
         if (floor < 1 || floor > NUM_FLOORS) return;
         if (this.state === 'DOOR_OPEN' && this.currentFloor === floor) {
@@ -395,7 +567,6 @@
         }
       },
 
-      // 乗車中の行先確定（途中階より優先して先頭へ）
       selectDestination(floor) {
         if (floor < 1 || floor > NUM_FLOORS) return;
         if (floor === this.currentFloor) {
@@ -440,7 +611,6 @@
 
         if (this.state === 'IDLE') {
           if (this.callQueue.length > 0) {
-            // プレイヤーが乗車中で行先照準を操作中かつまだ未確定なら、3秒タイムアウトまでは勝手に発進しない
             const waitingForPlayerAim =
               playerInside &&
               player.elevConfirmedDest === null &&
@@ -492,12 +662,10 @@
           }
         }
 
-        // 【3秒自動オープンルール】
-        // ドアが閉じたまま（IDLE）同じ階に人が乗っている状態が3.0秒続いたら自動で扉を開く
+        // 扉が閉じたまま（IDLE）同じ階に人が乗っている状態が3.0秒続いたら自動で扉を開く
         if (this.state === 'IDLE' && this.hasOccupant()) {
           this.closedIdleTimer += dt;
           if (this.closedIdleTimer >= 3.0) {
-            // 3秒経っても照準を動かしていない、または未確定のままなら強制オープン
             if (playerInside) {
               player.elevAimFloor = this.currentFloor;
               player.elevAimHoldTimer = 0;
@@ -530,7 +698,6 @@
   function spawnEnemy() {
     enemySpawnCount += 1;
     const preferEscalator = enemySpawnCount % 4 === 0;
-    // 左右エレベーター合わせ 80% / 上下（階合わせ最短） 20%
     const strategy = Math.random() < 0.8 ? 'SIDE_FIRST' : 'FLOOR_FIRST';
 
     enemies.push({
@@ -601,7 +768,6 @@
       }
     } else if (player.state === 'ELEVATOR' && player.elevObj) {
       const elev = player.elevObj;
-      // 停車中（IDLE または DOOR_OPEN）なら上下キーで行先階（照準）を変更する
       if (elev.state !== 'MOVING') {
         if (code === 'KeyW' || code === 'ArrowUp') {
           if (player.elevAimFloor < NUM_FLOORS) {
@@ -609,7 +775,6 @@
             player.elevAimHoldTimer = 0;
             player.elevHasMovedAim = true;
             player.elevConfirmedDest = null;
-            // 照準操作を始めたらドアを閉じて発進準備へ
             if (elev.state === 'DOOR_OPEN') {
               elev.state = 'IDLE';
               elev.doorTimer = 0;
@@ -633,9 +798,8 @@
     }
   }
 
-  // 鬼のルート探索（左右合わせ 80% / 上下合わせ 20%）
+  // 鬼のルート探索
   function findBestMoveForEnemy(enemy) {
-    // プレイヤーがエスカレーター乗車中で、鬼がその到着階にいる場合は降車位置丁度を狙う
     if (player.state === 'ESCALATOR' && enemy.floor === player.escObj.toFloor) {
       return { action: 'CHASE', x: player.escObj.endX, exactEscDrop: true };
     }
@@ -644,8 +808,6 @@
                         player.state === 'ELEVATOR' ? player.elevObj.currentFloor : player.floor;
     const targetX = player.x;
 
-    // 【左右合わせ戦略（8割）】
-    // プレイヤーがエレベーター付近にいる／エレベーターに乗っている場合、同じ側（左 or 右）のエレベーターに最優先で合わせる
     if (enemy.strategy === 'SIDE_FIRST') {
       let preferredElev = null;
       if (player.state === 'ELEVATOR' && player.elevObj) {
@@ -659,7 +821,6 @@
       }
 
       if (preferredElev) {
-        // すでに同じ側のエレベーター前にいて、プレイヤーとは違う階なら、そのエレベーターに乗って階を合わせる
         if (
           Math.abs(enemy.x - preferredElev.x) < 16 &&
           enemy.floor !== targetFloor &&
@@ -672,11 +833,9 @@
             destFloor: targetFloor
           };
         }
-        // 同じ階にいるならそのまま追いかける
         if (enemy.floor === targetFloor && player.state !== 'ELEVATOR') {
           return { action: 'CHASE', x: targetX, exactEscDrop: false };
         }
-        // まず同じ側のエレベーターのx座標へ寄る（ただし現在の階がターゲット階と違うなら、同じ側のEVを使って追う）
         if (enemy.noElevatorFloor !== enemy.floor) {
           return {
             action: 'USE_ELEVATOR',
@@ -745,7 +904,6 @@
           const elevTravel = (Math.abs(targetFloor - curr.floor) * FLOOR_HEIGHT) / elev.speed;
           const elevPenalty = enemy.preferEscalator ? 2.2 : 1.0;
 
-          // 左右合わせ戦略の場合、プレイヤーと同じ側のエレベーターを優遇
           let sideBias = 1.0;
           if (enemy.strategy === 'SIDE_FIRST') {
             const playerNearThisSide = Math.abs(targetX - elev.x) < 260;
@@ -770,7 +928,27 @@
     return bestPlan || { action: 'CHASE', x: targetX, exactEscDrop: false };
   }
 
+  function updateStickRepeat(dt) {
+    if (!stick.active) return;
+    if (stick.vRepeatCooldown > 0) {
+      stick.vRepeatCooldown = Math.max(0, stick.vRepeatCooldown - dt);
+      return;
+    }
+    if (player.state === 'ELEVATOR' && player.elevObj && player.elevObj.state !== 'MOVING') {
+      const dy = stick.knobY - stick.originY;
+      if (dy <= -STICK_VERTICAL_TRIGGER) {
+        stick.vRepeatCooldown = 0.28;
+        handleActionKey('ArrowUp');
+      } else if (dy >= STICK_VERTICAL_TRIGGER) {
+        stick.vRepeatCooldown = 0.28;
+        handleActionKey('ArrowDown');
+      }
+    }
+  }
+
   function update(dt) {
+    updateStickRepeat(dt);
+
     if (gameState === 'COUNTDOWN') {
       countdownTimer -= dt;
       updatePlayer(dt);
@@ -835,14 +1013,17 @@
       player.elevExitCooldown = Math.max(0, player.elevExitCooldown - dt);
     }
 
-    if (player.state === 'WALKING') {
-      let moveDir = 0;
-      if (keys['KeyA'] || keys['ArrowLeft']) moveDir -= 1;
-      if (keys['KeyD'] || keys['ArrowRight']) moveDir += 1;
+    let horizInput = 0;
+    if (keys['KeyA'] || keys['ArrowLeft']) horizInput -= 1;
+    if (keys['KeyD'] || keys['ArrowRight']) horizInput += 1;
+    if (horizInput === 0 && stick.active && Math.abs(stick.nx) > 0) {
+      horizInput = stick.nx;
+    }
 
-      if (moveDir !== 0) {
-        player.facing = moveDir;
-        player.x += moveDir * PLAYER_SPEED * dt;
+    if (player.state === 'WALKING') {
+      if (horizInput !== 0) {
+        player.facing = Math.sign(horizInput);
+        player.x += horizInput * PLAYER_SPEED * dt;
         player.x = Math.max(BUILDING_LEFT + 15, Math.min(BUILDING_RIGHT - 15, player.x));
       }
       player.y = getFloorY(player.floor);
@@ -869,15 +1050,14 @@
       player.y = elev.y;
       player.floor = elev.currentFloor;
 
-      // ドアが開いている間は左右キーで降車可能
       if (elev.state === 'DOOR_OPEN') {
-        if (keys['KeyA'] || keys['ArrowLeft']) {
+        if (horizInput < -0.35) {
           player.state = 'WALKING';
           player.x = elev.x - 26;
           player.elevObj = null;
           player.elevExitCooldown = 1.2;
           return;
-        } else if (keys['KeyD'] || keys['ArrowRight']) {
+        } else if (horizInput > 0.35) {
           player.state = 'WALKING';
           player.x = elev.x + 26;
           player.elevObj = null;
@@ -886,11 +1066,9 @@
         }
       }
 
-      // ドアが閉じた状態（IDLE）で乗っているときの「1秒照準確定」＆「3秒タイムアウトルール」
       if (elev.state === 'IDLE') {
         player.elevDecisionTimer += dt;
 
-        // 別の階に照準が合っている場合、1.0秒キープで発進確定
         if (player.elevAimFloor !== elev.currentFloor && player.elevConfirmedDest === null) {
           player.elevAimHoldTimer += dt;
           if (player.elevAimHoldTimer >= 1.0) {
@@ -899,11 +1077,6 @@
             return;
           }
         }
-
-        // 3秒経過時：
-        // 1) 照準を最初の階から動かしていない
-        // 2) まだどこかに照準を定めて発進確定していない
-        // → どちらも elev.update() の 3.0秒 closedIdleTimer で扉が自動オープンする
       }
     }
   }
@@ -1011,6 +1184,7 @@
   }
 
   function triggerGameOver() {
+    resetStick();
     gameState = 'GAMEOVER';
     timeDisplay.textContent = survivalTime.toFixed(2);
     if (survivalTime > bestTime) {
@@ -1027,6 +1201,7 @@
   }
 
   function startGame() {
+    resetStick();
     initEscalators();
     elevators.forEach((e) => e.reset());
     player.reset();
@@ -1396,7 +1571,6 @@
       ctx.fillText(statusText, elev.x, top - 4);
       ctx.textAlign = 'left';
 
-      // エレベーター内にプレイヤーがいる場合、照準階インジケーター＆ゲージを描画
       if (player.state === 'ELEVATOR' && player.elevObj === elev && elev.state !== 'MOVING') {
         drawElevatorAimHUD(elev);
       }
@@ -1410,8 +1584,8 @@
       if (player.state === 'ELEVATOR' && player.elevObj) {
         const elev = player.elevObj;
         const guideText = elev.state === 'DOOR_OPEN'
-          ? '[↑↓]階選択 / [←→]降りる'
-          : '[↑↓]階選択(1秒キープで発進)';
+          ? '[上下]階選択 / [左右]降りる'
+          : '[上下]階選択(1秒キープで発進)';
         ctx.fillStyle = '#0369a1';
         ctx.font = 'bold 11px sans-serif';
         ctx.textAlign = 'center';
@@ -1424,12 +1598,12 @@
           ctx.fillStyle = '#292524';
           ctx.font = 'bold 12px sans-serif';
           ctx.textAlign = 'center';
-          ctx.fillText('[W / ↑]', player.x, player.y - 45);
+          ctx.fillText('[↑ / W]', player.x, player.y - 45);
           ctx.textAlign = 'left';
         } else if (escList.length > 0) {
           const hasUp = escList.some((e) => e.type === 'UP');
           const hasDown = escList.some((e) => e.type === 'DOWN');
-          const hint = hasUp && hasDown ? '[W]上 / [S]下' : '[W / ↑]';
+          const hint = hasUp && hasDown ? '[↑]上 / [↓]下' : '[↑ / W]';
           ctx.fillStyle = '#292524';
           ctx.font = 'bold 12px sans-serif';
           ctx.textAlign = 'center';
@@ -1463,9 +1637,48 @@
     if (gameState === 'COUNTDOWN') {
       drawSmartCountdown();
     }
+
+    // フローティング丸スティック描画
+    if (stick.active) {
+      drawFloatingStick();
+    }
   }
 
-  // エレベーター内の行先照準HUD（1〜5階パネル＆1秒確定プログレスバー＆3秒タイマー表示）
+  // フローティング丸ボタン＆周囲の薄い可動範囲を描画
+  function drawFloatingStick() {
+    ctx.save();
+
+    // 周囲の薄い可動範囲リング
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.14)';
+    ctx.strokeStyle = 'rgba(51, 65, 85, 0.42)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(stick.originX, stick.originY, STICK_MAX_RADIUS, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // 内側の中心ガイド円
+    ctx.strokeStyle = 'rgba(100, 116, 139, 0.28)';
+    ctx.lineWidth = 1;
+    ctx.setLineDash([4, 4]);
+    ctx.beginPath();
+    ctx.arc(stick.originX, stick.originY, STICK_DEADZONE, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // 動かせる丸いスティック本体
+    ctx.fillStyle = 'rgba(2, 132, 199, 0.72)';
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.92)';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.arc(stick.knobX, stick.knobY, STICK_KNOB_RADIUS, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.restore();
+  }
+
+  // エレベーター内の行先照準HUD
   function drawElevatorAimHUD(elev) {
     const panelX = elev.id === 'LEFT' ? elev.x + 42 : elev.x - 42;
     const panelY = elev.y - 52;
@@ -1481,7 +1694,6 @@
     ctx.fill();
     ctx.stroke();
 
-    // 5F〜1Fの行先照準表示
     for (let f = NUM_FLOORS; f >= 1; f--) {
       const rowIdx = NUM_FLOORS - f;
       const ry = panelY - 28 + rowIdx * 13;
@@ -1499,7 +1711,6 @@
       ctx.fillText(`${f}F`, panelX, ry + 3);
     }
 
-    // 1秒ホールド確定ゲージ（別の階に照準中）
     if (player.elevAimFloor !== elev.currentFloor && elev.state === 'IDLE') {
       const ratio = Math.min(1, player.elevAimHoldTimer / 1.0);
       ctx.fillStyle = '#334155';
@@ -1507,7 +1718,6 @@
       ctx.fillStyle = '#38bdf8';
       ctx.fillRect(panelX - 13, panelY + 33, 26 * ratio, 4);
     } else if (elev.state === 'IDLE') {
-      // 3秒自動オープンまでの残り時間バー
       const remainRatio = Math.max(0, 1 - elev.closedIdleTimer / 3.0);
       ctx.fillStyle = '#334155';
       ctx.fillRect(panelX - 13, panelY + 33, 26, 4);
