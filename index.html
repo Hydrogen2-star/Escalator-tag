@@ -143,7 +143,7 @@
 
   <div id="controls-hint">
     <div><kbd>A</kbd><kbd>D</kbd> / <kbd>←</kbd><kbd>→</kbd> 移動</div>
-    <div><kbd>W</kbd> / <kbd>↑</kbd> 上り(青)乗る・エレベーター呼出/搭乗 ｜ <kbd>S</kbd> / <kbd>↓</kbd> 下り(赤)乗る</div>
+    <div><kbd>W</kbd> / <kbd>↑</kbd> 上り乗る・エレベーター乗る/呼ぶ ｜ <kbd>S</kbd> / <kbd>↓</kbd> 下り乗る</div>
     <div><kbd>1</kbd>〜<kbd>5</kbd> エレベーター行先階指定</div>
   </div>
 
@@ -151,7 +151,7 @@
     <h1 id="overlay-title">MALL ESCAPE</h1>
     <p id="overlay-desc">
       吹き抜けショッピングモールで鬼から逃げ切れ！<br>
-      青い手すりが「上り」、赤い手すりが「下り」のエスカレーター。<br>
+      ティール手すりが「上り」、アンバー手すりが「下り」のエスカレーター。<br>
       エスカレーター乗車中の鬼に触れてもセーフ。
     </p>
     <div id="final-score" class="hidden"></div>
@@ -195,8 +195,8 @@
   const TUNNEL_DX = 34;
   const TUNNEL_DY = -24;
 
-  // エスカレーター速度
-  const ESCALATOR_SPEED = 78; // px/sec
+  // エスカレーター速度（少しだけ速く調整）
+  const ESCALATOR_SPEED = 92; // px/sec
 
   // プレイヤー・敵パラメータ
   const PLAYER_SPEED = 225;
@@ -215,6 +215,7 @@
   let spawnTimer = 0;
   let nextSpawnInterval = 9.0;
   let uiUpdateAccum = 0;
+  let enemySpawnCount = 0;
 
   // 入力状態
   const keys = {};
@@ -291,7 +292,34 @@
     });
   }
 
-  // エレベーター生成ファクトリ
+  // プレイヤー・敵リスト（エレベーター乗員判定・優先度判定でも参照）
+  const player = {
+    x: 520,
+    y: getFloorY(1),
+    floor: 1,
+    state: 'WALKING',
+    escObj: null,
+    escProgress: 0,
+    elevObj: null,
+    elevExitCooldown: 0,
+    facing: 1,
+
+    reset() {
+      this.x = 520;
+      this.floor = 1;
+      this.y = getFloorY(1);
+      this.state = 'WALKING';
+      this.escObj = null;
+      this.escProgress = 0;
+      this.elevObj = null;
+      this.elevExitCooldown = 0;
+      this.facing = 1;
+    }
+  };
+
+  let enemies = [];
+
+  // エレベーター生成ファクトリ（先着順FIFOキュー＋3秒閉鎖自動開扉＋降車後他待ち優先）
   function createElevator(id, x) {
     return {
       id,
@@ -299,10 +327,11 @@
       y: getFloorY(1),
       currentFloor: 1,
       targetFloor: 1,
-      state: 'IDLE',
+      state: 'IDLE', // IDLE, MOVING, DOOR_OPEN
       doorTimer: 0,
       doorOpenRatio: 0,
-      callQueue: [],
+      closedOccupantTimer: 0, // 扉が閉じたまま中にいる経過時間
+      callQueue: [], // 先着順キュー { floor, isInsideDestination }
       speed: 180,
 
       reset() {
@@ -312,9 +341,17 @@
         this.state = 'IDLE';
         this.doorTimer = 0;
         this.doorOpenRatio = 0;
+        this.closedOccupantTimer = 0;
         this.callQueue = [];
       },
 
+      hasOccupant() {
+        const playerInside = player.state === 'ELEVATOR' && player.elevObj === this;
+        const enemyInside = enemies.some((e) => e.state === 'ELEVATOR' && e.elevObj === this);
+        return playerInside || enemyInside;
+      },
+
+      // 呼び出しボタン（外部からの押下：先着順で末尾に追加）
       requestFloor(floor) {
         if (floor < 1 || floor > NUM_FLOORS) return;
         if (this.state === 'DOOR_OPEN' && this.currentFloor === floor) {
@@ -324,25 +361,62 @@
         if (this.state === 'IDLE' && this.currentFloor === floor) {
           this.state = 'DOOR_OPEN';
           this.doorTimer = 2.2;
+          this.closedOccupantTimer = 0;
           return;
         }
-        if (!this.callQueue.includes(floor) && this.targetFloor !== floor) {
-          this.callQueue.push(floor);
+        const alreadyQueued = this.callQueue.some((item) => item.floor === floor);
+        if (!alreadyQueued && !(this.state === 'MOVING' && this.targetFloor === floor)) {
+          this.callQueue.push({ floor, isInsideDestination: false });
+        }
+      },
+
+      // 乗車中に行先ボタンを押した場合：途中の待ち階より優先してその行先へ向かう
+      selectDestination(floor) {
+        if (floor < 1 || floor > NUM_FLOORS) return;
+        if (floor === this.currentFloor) {
+          this.state = 'DOOR_OPEN';
+          this.doorTimer = 2.2;
+          this.closedOccupantTimer = 0;
+          return;
+        }
+        this.callQueue = this.callQueue.filter((item) => item.floor !== floor);
+        this.callQueue.unshift({ floor, isInsideDestination: true });
+        if (this.state !== 'MOVING') {
+          const next = this.callQueue.shift();
+          if (next) {
+            this.targetFloor = next.floor;
+            this.state = 'MOVING';
+            this.closedOccupantTimer = 0;
+          }
+        }
+      },
+
+      consumeNextQueueItem() {
+        if (this.callQueue.length > 0) {
+          const next = this.callQueue.shift();
+          if (next.floor === this.currentFloor) {
+            this.state = 'DOOR_OPEN';
+            this.doorTimer = 2.2;
+            this.closedOccupantTimer = 0;
+          } else {
+            this.targetFloor = next.floor;
+            this.state = 'MOVING';
+            this.closedOccupantTimer = 0;
+          }
+        } else {
+          this.state = 'IDLE';
+          this.closedOccupantTimer = 0;
         }
       },
 
       update(dt) {
         if (this.state === 'IDLE') {
+          this.closedOccupantTimer = 0;
           if (this.callQueue.length > 0) {
-            this.targetFloor = this.callQueue.shift();
-            if (this.targetFloor === this.currentFloor) {
-              this.state = 'DOOR_OPEN';
-              this.doorTimer = 2.2;
-            } else {
-              this.state = 'MOVING';
-            }
+            this.consumeNextQueueItem();
           }
         } else if (this.state === 'MOVING') {
+          this.closedOccupantTimer = 0;
           const destY = getFloorY(this.targetFloor);
           const diff = destY - this.y;
           const step = this.speed * dt;
@@ -355,16 +429,29 @@
             this.y += Math.sign(diff) * step;
           }
         } else if (this.state === 'DOOR_OPEN') {
+          this.closedOccupantTimer = 0;
           this.doorTimer -= dt;
           if (this.doorTimer <= 0) {
-            if (this.callQueue.length > 0) {
-              this.targetFloor = this.callQueue.shift();
-              this.state = this.targetFloor === this.currentFloor ? 'DOOR_OPEN' : 'MOVING';
-              if (this.state === 'DOOR_OPEN') this.doorTimer = 2.0;
-            } else {
-              this.state = 'IDLE';
+            // 扉が閉まる前に、乗っている人がいるのに現在の階がキューに残っていたら消費
+            this.callQueue = this.callQueue.filter((item) => item.floor !== this.currentFloor);
+            this.consumeNextQueueItem();
+            if (this.state === 'IDLE' && this.hasOccupant()) {
+              // 同じ階でドアが閉じた状態に入ったので3秒カウント開始
+              this.closedOccupantTimer = 0;
             }
           }
+        }
+
+        // 扉が閉じたまま中に人が3秒いたら自動で扉を開く
+        if (this.state !== 'DOOR_OPEN' && this.hasOccupant()) {
+          this.closedOccupantTimer += dt;
+          if (this.closedOccupantTimer >= 3.0) {
+            this.state = 'DOOR_OPEN';
+            this.doorTimer = 2.2;
+            this.closedOccupantTimer = 0;
+          }
+        } else if (this.state === 'DOOR_OPEN') {
+          this.closedOccupantTimer = 0;
         }
 
         const targetRatio = this.state === 'DOOR_OPEN' ? 1 : 0;
@@ -383,33 +470,11 @@
     createElevator('RIGHT', ELEVATOR_X_RIGHT),
   ];
 
-  // プレイヤー
-  const player = {
-    x: 520,
-    y: getFloorY(1),
-    floor: 1,
-    state: 'WALKING',
-    escObj: null,
-    escProgress: 0,
-    elevObj: null,
-    facing: 1,
-
-    reset() {
-      this.x = 520;
-      this.floor = 1;
-      this.y = getFloorY(1);
-      this.state = 'WALKING';
-      this.escObj = null;
-      this.escProgress = 0;
-      this.elevObj = null;
-      this.facing = 1;
-    }
-  };
-
-  // 敵リスト
-  let enemies = [];
-
   function spawnEnemy() {
+    enemySpawnCount += 1;
+    // 4体に1体（4の倍数ごと、または25%確率）をエスカレーター優先タイプにする
+    const preferEscalator = enemySpawnCount % 4 === 0;
+
     enemies.push({
       x: SPAWN_X + TUNNEL_DX,
       y: getFloorY(1) + TUNNEL_DY,
@@ -422,7 +487,8 @@
       aiTimer: 0,
       targetGoal: null,
       elevTargetFloor: null,
-      noElevatorFloor: null
+      noElevatorFloor: null,
+      preferEscalator
     });
     enemyDisplay.textContent = enemies.length;
   }
@@ -438,12 +504,26 @@
       if (code === 'KeyW' || code === 'ArrowUp') {
         for (const elev of elevators) {
           if (Math.abs(player.x - elev.x) < 34) {
+            const othersWaiting = elev.callQueue.some((item) => item.floor !== player.floor);
+            // 降りた直後で、すでに他の階からボタンが押されている場合はすぐ再搭乗できない
+            if (player.elevExitCooldown > 0 && othersWaiting) {
+              elev.requestFloor(player.floor);
+              return;
+            }
             if (elev.state === 'DOOR_OPEN' && elev.currentFloor === player.floor) {
               player.state = 'ELEVATOR';
               player.elevObj = elev;
               player.x = elev.x;
             } else {
+              // 1回押したら呼ぶ＋すぐ乗れる状態にする
               elev.requestFloor(player.floor);
+              if (elev.currentFloor === player.floor && elev.state !== 'MOVING') {
+                elev.state = 'DOOR_OPEN';
+                elev.doorTimer = 2.2;
+                player.state = 'ELEVATOR';
+                player.elevObj = elev;
+                player.x = elev.x;
+              }
             }
             return;
           }
@@ -480,9 +560,9 @@
       if (floorKeys[code]) {
         const dest = floorKeys[code];
         if (dest !== elev.currentFloor) {
-          elev.requestFloor(dest);
+          elev.selectDestination(dest);
           if (elev.state === 'DOOR_OPEN') {
-            elev.doorTimer = Math.min(elev.doorTimer, 0.35);
+            elev.doorTimer = Math.min(elev.doorTimer, 0.25);
           }
         }
       }
@@ -491,18 +571,24 @@
         player.floor = elev.currentFloor;
         player.y = getFloorY(player.floor);
         player.elevObj = null;
+        player.elevExitCooldown = 1.2;
       }
     }
   }
 
   // 最短ルート探索 (BFS) - 鬼のAI用
   function findBestMoveForEnemy(enemy) {
+    // プレイヤーがエスカレーター乗車中で、鬼がその到着階にいる場合は降車位置丁度を狙う
+    if (player.state === 'ESCALATOR' && enemy.floor === player.escObj.toFloor) {
+      return { action: 'CHASE', x: player.escObj.endX, exactEscDrop: true };
+    }
+
     const targetFloor = player.state === 'ESCALATOR' ? player.escObj.toFloor :
                         player.state === 'ELEVATOR' ? player.elevObj.currentFloor : player.floor;
     const targetX = player.x;
 
     if (enemy.floor === targetFloor && player.state !== 'ELEVATOR') {
-      return { action: 'CHASE', x: targetX };
+      return { action: 'CHASE', x: targetX, exactEscDrop: false };
     }
 
     const queue = [{ floor: enemy.floor, x: enemy.x, firstStep: null, cost: 0 }];
@@ -520,7 +606,7 @@
         const finalWalkCost = Math.abs(targetX - curr.x) / ENEMY_SPEED;
         if (curr.cost + finalWalkCost < minTotalCost) {
           minTotalCost = curr.cost + finalWalkCost;
-          bestPlan = curr.firstStep || { action: 'CHASE', x: targetX };
+          bestPlan = curr.firstStep || { action: 'CHASE', x: targetX, exactEscDrop: false };
         }
         continue;
       }
@@ -530,7 +616,9 @@
           const walkTime = Math.abs(esc.startX - curr.x) / ENEMY_SPEED;
           const dist = Math.hypot(esc.endX - esc.startX, esc.endY - esc.startY);
           const rideTime = dist / ESCALATOR_SPEED;
-          const nextCost = curr.cost + walkTime + rideTime;
+          // 4体に1体のエスカレーター優先タイプはエスカレーターのコストを優遇
+          const escBonus = enemy.preferEscalator ? 0.45 : 1.0;
+          const nextCost = curr.cost + (walkTime + rideTime) * escBonus;
 
           if (visitedCost[esc.toFloor] === undefined || nextCost < visitedCost[esc.toFloor] + 1.5) {
             if (visitedCost[esc.toFloor] === undefined || nextCost < visitedCost[esc.toFloor]) {
@@ -555,7 +643,9 @@
             ? 0.2
             : (Math.abs(elev.currentFloor - curr.floor) * FLOOR_HEIGHT) / elev.speed + 2.4;
           const elevTravel = (Math.abs(targetFloor - curr.floor) * FLOOR_HEIGHT) / elev.speed;
-          const elevTotalCost = curr.cost + walkToElev + elevWait + elevTravel;
+          // エスカレーター優先タイプはエレベーターのコストを重めにして避けやすくする
+          const elevPenalty = enemy.preferEscalator ? 2.2 : 1.0;
+          const elevTotalCost = curr.cost + (walkToElev + elevWait + elevTravel) * elevPenalty;
 
           if (elevTotalCost < minTotalCost) {
             minTotalCost = elevTotalCost;
@@ -570,7 +660,7 @@
       }
     }
 
-    return bestPlan || { action: 'CHASE', x: targetX };
+    return bestPlan || { action: 'CHASE', x: targetX, exactEscDrop: false };
   }
 
   function update(dt) {
@@ -634,6 +724,10 @@
   }
 
   function updatePlayer(dt) {
+    if (player.elevExitCooldown > 0) {
+      player.elevExitCooldown = Math.max(0, player.elevExitCooldown - dt);
+    }
+
     if (player.state === 'WALKING') {
       let moveDir = 0;
       if (keys['KeyA'] || keys['ArrowLeft']) moveDir -= 1;
@@ -673,10 +767,12 @@
           player.state = 'WALKING';
           player.x = elev.x - 26;
           player.elevObj = null;
+          player.elevExitCooldown = 1.2;
         } else if (keys['KeyD'] || keys['ArrowRight']) {
           player.state = 'WALKING';
           player.x = elev.x + 26;
           player.elevObj = null;
+          player.elevExitCooldown = 1.2;
         }
       }
     }
@@ -705,17 +801,22 @@
     if (enemy.state === 'WALKING') {
       enemy.aiTimer -= dt;
       if (enemy.aiTimer <= 0 || !enemy.targetGoal) {
-        enemy.aiTimer = 0.25;
+        enemy.aiTimer = 0.15;
         enemy.targetGoal = findBestMoveForEnemy(enemy);
       }
 
       const goal = enemy.targetGoal;
       const diffX = goal.x - enemy.x;
+      const threshold = goal.exactEscDrop ? 1.5 : 6;
 
-      if (Math.abs(diffX) > 6) {
-        enemy.x += Math.sign(diffX) * ENEMY_SPEED * dt;
+      if (Math.abs(diffX) > threshold) {
+        const step = Math.min(Math.abs(diffX), ENEMY_SPEED * dt);
+        enemy.x += Math.sign(diffX) * step;
         enemy.x = Math.max(BUILDING_LEFT + 15, Math.min(BUILDING_RIGHT - 15, enemy.x));
       } else {
+        if (goal.exactEscDrop) {
+          enemy.x = goal.x;
+        }
         if (goal.action === 'USE_ESCALATOR' && goal.esc.fromFloor === enemy.floor) {
           enemy.state = 'ESCALATOR';
           enemy.escObj = goal.esc;
@@ -734,7 +835,7 @@
             enemy.elevObj = elev;
             enemy.x = elev.x;
             enemy.elevTargetFloor = goal.destFloor;
-            elev.requestFloor(goal.destFloor);
+            elev.selectDestination(goal.destFloor);
           } else {
             elev.requestFloor(enemy.floor);
           }
@@ -774,7 +875,7 @@
         enemy.elevTargetFloor = null;
         enemy.noElevatorFloor = enemy.floor;
       } else if (elev.state !== 'MOVING' && elev.targetFloor !== enemy.elevTargetFloor) {
-        elev.requestFloor(enemy.elevTargetFloor);
+        elev.selectDestination(enemy.elevTargetFloor);
       }
     }
   }
@@ -800,6 +901,7 @@
     elevators.forEach((e) => e.reset());
     player.reset();
     enemies = [];
+    enemySpawnCount = 0;
     survivalTime = 0;
     uiUpdateAccum = 0;
     spawnTimer = 0;
@@ -856,7 +958,7 @@
     }
   }
 
-  // エスカレーター描画（背景になじむスモーキー＆落ち着いた赤・青手すり）
+  // エスカレーター描画（上り＝ティール、下り＝アンバーの落ち着いた2色）
   function drawEscalatorUnit(esc, beltOffset) {
     const isUp = esc.type === 'UP';
     const dx = esc.endX - esc.startX;
@@ -874,8 +976,8 @@
 
     const skirtThick = 6;
     const glassHeight = 16;
-    const handrailColor = isUp ? '#4a73b8' : '#b85858';
-    const handrailHighlight = isUp ? '#b5c9eb' : '#e2b4b4';
+    const handrailColor = isUp ? '#2d7a78' : '#c27838';
+    const handrailHighlight = isUp ? '#99d1cf' : '#ecc39c';
 
     // 1. 下部ステンレス・スカートパネル
     ctx.fillStyle = '#94a3b8';
@@ -995,7 +1097,6 @@
     const backTop = frontTop + TUNNEL_DY;
     const backBottom = frontBottom + TUNNEL_DY;
 
-    // 1. 上面
     ctx.fillStyle = 'rgba(100, 116, 139, 0.22)';
     ctx.beginPath();
     ctx.moveTo(frontLeft, frontTop);
@@ -1005,7 +1106,6 @@
     ctx.closePath();
     ctx.fill();
 
-    // 2. 左側面
     ctx.fillStyle = 'rgba(71, 85, 105, 0.28)';
     ctx.beginPath();
     ctx.moveTo(frontLeft, frontTop);
@@ -1015,7 +1115,6 @@
     ctx.closePath();
     ctx.fill();
 
-    // 3. 床面
     ctx.fillStyle = 'rgba(51, 65, 85, 0.24)';
     ctx.beginPath();
     ctx.moveTo(frontLeft, frontBottom);
@@ -1025,11 +1124,9 @@
     ctx.closePath();
     ctx.fill();
 
-    // 4. 背面
     ctx.fillStyle = 'rgba(30, 41, 59, 0.26)';
     ctx.fillRect(backLeft, backTop, GATE_W, GATE_H);
 
-    // 5. 立体エッジ
     ctx.strokeStyle = 'rgba(71, 85, 105, 0.55)';
     ctx.lineWidth = 1.3;
     ctx.beginPath();
@@ -1044,13 +1141,11 @@
     ctx.lineTo(backRight, backBottom);
     ctx.stroke();
 
-    // 6. 前面枠
-    ctx.strokeStyle = '#b85858';
+    ctx.strokeStyle = '#c27838';
     ctx.lineWidth = 2.5;
     ctx.strokeRect(frontLeft, frontTop, GATE_W, GATE_H);
 
-    // ラベル
-    ctx.fillStyle = '#964242';
+    ctx.fillStyle = '#965722';
     ctx.font = 'bold 10px sans-serif';
     ctx.textAlign = 'center';
     ctx.fillText('GATE', SPAWN_X, frontTop - 6);
@@ -1106,7 +1201,7 @@
       ctx.textAlign = 'left';
 
       for (const elev of elevators) {
-        const isCalled = elev.callQueue.includes(f) || (elev.state === 'MOVING' && elev.targetFloor === f);
+        const isCalled = elev.callQueue.some((item) => item.floor === f) || (elev.state === 'MOVING' && elev.targetFloor === f);
         const lampX = elev.id === 'LEFT'
           ? elev.x + ELEVATOR_WIDTH / 2 + 10
           : elev.x - ELEVATOR_WIDTH / 2 - 10;
@@ -1214,19 +1309,20 @@
 
     // 敵描画
     for (const enemy of enemies) {
+      const label = enemy.preferEscalator ? '鬼★' : '鬼';
       if (enemy.state === 'ENTERING') {
         const p = Math.min(1, enemy.enterProgress);
         const alpha = 0.35 + p * 0.65;
         const scale = 0.82 + p * 0.18;
         ctx.save();
         ctx.globalAlpha = alpha;
-        drawCharacter(enemy.x, enemy.y, '#e11d48', '#881337', '鬼', scale);
+        drawCharacter(enemy.x, enemy.y, '#e11d48', '#881337', label, scale);
         ctx.restore();
       } else {
         const isRidingEsc = enemy.state === 'ESCALATOR';
         ctx.save();
         if (isRidingEsc) ctx.globalAlpha = 0.6;
-        drawCharacter(enemy.x, enemy.y, '#e11d48', '#881337', '鬼', 1);
+        drawCharacter(enemy.x, enemy.y, '#e11d48', '#881337', label, 1);
         ctx.restore();
       }
     }
