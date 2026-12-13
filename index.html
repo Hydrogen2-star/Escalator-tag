@@ -165,7 +165,7 @@
       <h1 id="overlay-title">MALL ESCAPE</h1>
       <p id="overlay-desc">
         吹き抜けショッピングモールで鬼から逃げ切れ！<br>
-        ティール手すりが「上り」、アンバー手すりが「下り」のエスカレーター。<br>
+        ミント手すりが「上り」、コーラル手すりが「下り」のエスカレーター。<br>
         エスカレーター乗車中の鬼に触れてもセーフ。
       </p>
       <div id="final-score" class="hidden"></div>
@@ -419,6 +419,13 @@
   }
 
   function resetStick() {
+    if (stick.pointerId !== null) {
+      try {
+        if (gameScreen.hasPointerCapture && gameScreen.hasPointerCapture(stick.pointerId)) {
+          gameScreen.releasePointerCapture(stick.pointerId);
+        }
+      } catch (_) {}
+    }
     stick.active = false;
     stick.pointerId = null;
     stick.nx = 0;
@@ -428,6 +435,8 @@
   }
 
   function updateStickVector(pt) {
+    if (!stick.active) return;
+
     const dx = pt.x - stick.originX;
     const dy = pt.y - stick.originY;
     const dist = Math.hypot(dx, dy);
@@ -496,21 +505,31 @@
     } catch (_) {}
   });
 
-  gameScreen.addEventListener('pointermove', (e) => {
-    if (!stick.active || e.pointerId !== stick.pointerId) return;
+  window.addEventListener('pointermove', (e) => {
+    if (!stick.active) return;
+    if (stick.pointerId !== null && e.pointerId !== stick.pointerId) return;
     e.preventDefault();
     const pt = screenToCanvasCoords(e.clientX, e.clientY);
     updateStickVector(pt);
-  });
+  }, { passive: false });
 
   function onPointerRelease(e) {
-    if (!stick.active || e.pointerId !== stick.pointerId) return;
-    e.preventDefault();
+    if (!stick.active) return;
+    if (stick.pointerId !== null && e && e.pointerId !== undefined && e.pointerId !== stick.pointerId) {
+      return;
+    }
+    if (e && e.cancelable) {
+      e.preventDefault();
+    }
     resetStick();
   }
 
-  gameScreen.addEventListener('pointerup', onPointerRelease);
-  gameScreen.addEventListener('pointercancel', onPointerRelease);
+  window.addEventListener('pointerup', onPointerRelease, { passive: false });
+  window.addEventListener('pointercancel', onPointerRelease, { passive: false });
+  window.addEventListener('blur', () => resetStick());
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) resetStick();
+  });
 
   // プレイヤー
   const player = {
@@ -956,7 +975,6 @@
     let minTotalCost = Infinity;
 
     while (queue.length > 0) {
-      // 最小コスト要素を線形探索で取得（毎回sortするより軽量）
       let minIdx = 0;
       for (let i = 1; i < queue.length; i++) {
         if (queue[i].cost < queue[minIdx].cost) {
@@ -1333,7 +1351,7 @@
 
   startBtn.addEventListener('click', startGame);
 
-  // エスカレーター描画
+  // エスカレーター描画（上り：フレッシュミント、下り：フレッシュコーラル）
   function drawEscalatorUnit(esc) {
     const isUp = esc.type === 'UP';
     const dx = esc.endX - esc.startX;
@@ -1351,8 +1369,8 @@
 
     const skirtThick = 6;
     const glassHeight = 16;
-    const handrailColor = isUp ? '#2d7a78' : '#c27838';
-    const handrailHighlight = isUp ? '#99d1cf' : '#ecc39c';
+    const handrailColor = isUp ? '#0d9488' : '#ea580c';
+    const handrailHighlight = isUp ? '#99f6e4' : '#fed7aa';
 
     ctx.fillStyle = '#94a3b8';
     ctx.strokeStyle = '#334155';
@@ -1366,7 +1384,7 @@
     ctx.fill();
     ctx.stroke();
 
-    ctx.fillStyle = 'rgba(224, 242, 254, 0.45)';
+    ctx.fillStyle = isUp ? 'rgba(204, 251, 241, 0.42)' : 'rgba(255, 237, 213, 0.42)';
     ctx.beginPath();
     ctx.moveTo(esc.startX + nx * skirtThick, esc.startY + ny * skirtThick);
     ctx.lineTo(esc.endX + nx * skirtThick, esc.endY + ny * skirtThick);
@@ -1511,11 +1529,11 @@
     ctx.lineTo(backRight, backBottom);
     ctx.stroke();
 
-    ctx.strokeStyle = '#c27838';
+    ctx.strokeStyle = '#ea580c';
     ctx.lineWidth = 2.5;
     ctx.strokeRect(frontLeft, frontTop, stageConfig.gateW, stageConfig.gateH);
 
-    ctx.fillStyle = '#965722';
+    ctx.fillStyle = '#c2410c';
     ctx.font = 'bold 10px sans-serif';
     ctx.textAlign = 'center';
     ctx.fillText('GATE', stageConfig.spawnX, frontTop - 6);
@@ -1680,8 +1698,8 @@
       drawSmartCountdown();
     }
 
-    // フローティング丸スティック描画
-    if (stick.active) {
+    // フローティング丸スティック描画（指を押している間だけ表示）
+    if (stick.active && overlay.classList.contains('hidden')) {
       drawFloatingStick();
     }
   }
