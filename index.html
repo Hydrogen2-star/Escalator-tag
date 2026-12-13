@@ -29,13 +29,15 @@
       display: flex;
       align-items: center;
       justify-content: center;
-      background: linear-gradient(180deg, #bae6fd 0%, #f5efe6 55%, #e6dccb 100%);
       overflow: hidden;
     }
+    /* 1040:620 の比率を保ちつつ、上下の高さいっぱいに広げて上下余白をなくす */
     #canvas-wrap {
       position: relative;
-      width: 100%;
-      height: 100%;
+      height: 100dvh;
+      width: calc(100dvh * (1040 / 620));
+      max-width: 100vw;
+      max-height: 100dvh;
       display: flex;
       align-items: center;
       justify-content: center;
@@ -44,47 +46,34 @@
       display: block;
       width: 100%;
       height: 100%;
-      object-fit: contain;
       touch-action: none;
-    }
-    /* スマホ・タッチ画面または横長狭幅時は上下余白をなくして画面いっぱいに広げる */
-    @media (pointer: coarse), (max-width: 900px) and (orientation: landscape) {
-      canvas {
-        object-fit: fill;
-      }
     }
     #hud-bar {
       position: absolute;
-      top: 6px;
-      left: 10px;
-      right: 10px;
+      top: 4px;
+      left: 8px;
+      right: 8px;
       display: flex;
       justify-content: space-between;
       align-items: center;
-      gap: 8px;
+      gap: 6px;
       pointer-events: none;
       z-index: 5;
-      font-size: clamp(11px, 1.8vw, 15px);
+      font-size: clamp(10px, 1.6vw, 14px);
       font-weight: 700;
       text-shadow: 0 1px 2px rgba(255, 255, 255, 0.85);
-    }
-    .hud-stats {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      flex-wrap: wrap;
     }
     .hud-pill {
       background: rgba(255, 252, 247, 0.82);
       backdrop-filter: blur(4px);
-      padding: 3px 10px;
+      padding: 2px 9px;
       border-radius: 999px;
       border: 1px solid rgba(180, 160, 130, 0.45);
     }
     .hud-pill span {
       font-weight: 800;
       color: #0284c7;
-      font-size: clamp(13px, 2.2vw, 18px);
+      font-size: clamp(12px, 2vw, 17px);
       margin-left: 4px;
     }
     .hud-pill.best span {
@@ -92,24 +81,6 @@
     }
     .hud-pill.danger span {
       color: #dc2626;
-    }
-    #fullscreen-btn {
-      pointer-events: auto;
-      background: rgba(15, 23, 42, 0.82);
-      color: #f8fafc;
-      border: 1px solid rgba(255, 255, 255, 0.35);
-      padding: 4px 11px;
-      border-radius: 999px;
-      font-size: clamp(11px, 1.6vw, 13px);
-      font-weight: 700;
-      cursor: pointer;
-      box-shadow: 0 2px 8px rgba(15, 23, 42, 0.25);
-    }
-    #fullscreen-btn:hover {
-      filter: brightness(1.1);
-    }
-    #fullscreen-btn:active {
-      transform: scale(0.96);
     }
     #overlay {
       position: absolute;
@@ -146,14 +117,7 @@
       font-weight: 800;
       margin-bottom: 14px;
     }
-    .overlay-actions {
-      display: flex;
-      gap: 12px;
-      align-items: center;
-      justify-content: center;
-      flex-wrap: wrap;
-    }
-    .primary-btn {
+    button {
       background: linear-gradient(135deg, #0284c7 0%, #0369a1 100%);
       color: white;
       border: none;
@@ -165,28 +129,11 @@
       box-shadow: 0 6px 18px rgba(2, 132, 199, 0.3);
       transition: transform 0.12s, box-shadow 0.12s, filter 0.12s;
     }
-    .primary-btn:hover {
+    button:hover {
       filter: brightness(1.06);
       box-shadow: 0 8px 22px rgba(2, 132, 199, 0.4);
     }
-    .primary-btn:active {
-      transform: scale(0.97);
-    }
-    .secondary-btn {
-      background: #fffcf7;
-      color: #0369a1;
-      border: 1.5px solid #0284c7;
-      padding: 10px 20px;
-      font-size: clamp(13px, 1.9vw, 16px);
-      font-weight: 700;
-      border-radius: 8px;
-      cursor: pointer;
-      transition: transform 0.12s, background 0.12s;
-    }
-    .secondary-btn:hover {
-      background: #e0f2fe;
-    }
-    .secondary-btn:active {
+    button:active {
       transform: scale(0.97);
     }
   </style>
@@ -194,37 +141,30 @@
 <body>
 
 <div id="game-screen">
-  <div id="hud-bar">
-    <div class="hud-stats">
+  <div id="canvas-wrap">
+    <div id="hud-bar">
       <div class="hud-pill">TIME<span id="time-display">0.00</span>s</div>
       <div class="hud-pill best">BEST<span id="best-display">0.00</span>s</div>
       <div class="hud-pill danger">CHASERS<span id="enemy-display">0</span></div>
     </div>
-    <button id="fullscreen-btn" type="button">FULLSCREEN</button>
-  </div>
 
-  <div id="canvas-wrap">
     <canvas id="gameCanvas" width="1040" height="620"></canvas>
-  </div>
 
-  <div id="overlay">
-    <h1 id="overlay-title">MALL ESCAPE</h1>
-    <p id="overlay-desc">
-      吹き抜けショッピングモールで鬼から逃げ切れ！<br>
-      ティール手すりが「上り」、アンバー手すりが「下り」のエスカレーター。<br>
-      エスカレーター乗車中の鬼に触れてもセーフ。
-    </p>
-    <div id="final-score" class="hidden"></div>
-    <div class="overlay-actions">
-      <button id="start-btn" class="primary-btn" type="button">START GAME</button>
-      <button id="overlay-fs-btn" class="secondary-btn" type="button">全画面モード</button>
+    <div id="overlay">
+      <h1 id="overlay-title">MALL ESCAPE</h1>
+      <p id="overlay-desc">
+        吹き抜けショッピングモールで鬼から逃げ切れ！<br>
+        ティール手すりが「上り」、アンバー手すりが「下り」のエスカレーター。<br>
+        エスカレーター乗車中の鬼に触れてもセーフ。
+      </p>
+      <div id="final-score" class="hidden"></div>
+      <button id="start-btn" type="button">START GAME</button>
     </div>
   </div>
 </div>
 
 <script>
 (() => {
-  const gameScreen = document.getElementById('game-screen');
   const canvas = document.getElementById('gameCanvas');
   const ctx = canvas.getContext('2d');
 
@@ -232,57 +172,11 @@
   const timeDisplay = document.getElementById('time-display');
   const bestDisplay = document.getElementById('best-display');
   const enemyDisplay = document.getElementById('enemy-display');
-  const fullscreenBtn = document.getElementById('fullscreen-btn');
-  const overlayFsBtn = document.getElementById('overlay-fs-btn');
   const overlay = document.getElementById('overlay');
   const overlayTitle = document.getElementById('overlay-title');
   const overlayDesc = document.getElementById('overlay-desc');
   const finalScore = document.getElementById('final-score');
   const startBtn = document.getElementById('start-btn');
-
-  let pseudoFullscreen = false;
-
-  function isFullscreenActive() {
-    return Boolean(document.fullscreenElement || document.webkitFullscreenElement || pseudoFullscreen);
-  }
-
-  function syncFullscreenLabels() {
-    const active = isFullscreenActive();
-    fullscreenBtn.textContent = active ? 'EXIT FS' : 'FULLSCREEN';
-    overlayFsBtn.textContent = active ? '全画面を解除' : '全画面モード';
-  }
-
-  async function toggleFullscreen() {
-    const target = gameScreen;
-    try {
-      if (!document.fullscreenElement && !document.webkitFullscreenElement) {
-        if (target.requestFullscreen) {
-          await target.requestFullscreen({ navigationUI: 'hide' }).catch(() => target.requestFullscreen());
-          pseudoFullscreen = false;
-        } else if (target.webkitRequestFullscreen) {
-          target.webkitRequestFullscreen();
-          pseudoFullscreen = false;
-        } else {
-          pseudoFullscreen = !pseudoFullscreen;
-        }
-      } else {
-        if (document.exitFullscreen) {
-          await document.exitFullscreen();
-        } else if (document.webkitExitFullscreen) {
-          document.webkitExitFullscreen();
-        }
-        pseudoFullscreen = false;
-      }
-    } catch (_) {
-      pseudoFullscreen = !pseudoFullscreen;
-    }
-    syncFullscreenLabels();
-  }
-
-  document.addEventListener('fullscreenchange', syncFullscreenLabels);
-  document.addEventListener('webkitfullscreenchange', syncFullscreenLabels);
-  fullscreenBtn.addEventListener('click', toggleFullscreen);
-  overlayFsBtn.addEventListener('click', toggleFullscreen);
 
   // 定数設定
   const NUM_FLOORS = 5;
@@ -357,46 +251,14 @@
     keys[e.code] = false;
   });
 
-  function usesFillFit() {
-    const isCoarse = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
-    const isSmallLandscape = window.innerWidth <= 900 && window.innerWidth > window.innerHeight;
-    return Boolean(isCoarse || isSmallLandscape);
-  }
-
-  // 画面座標 -> キャンバス論理座標変換（contain / fill 両対応）
+  // 画面座標 -> キャンバス論理座標変換
   function clientToCanvasCoords(clientX, clientY) {
     const rect = canvas.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) {
       return { x: canvas.width / 2, y: canvas.height / 2 };
     }
-
-    if (usesFillFit()) {
-      const x = ((clientX - rect.left) / rect.width) * canvas.width;
-      const y = ((clientY - rect.top) / rect.height) * canvas.height;
-      return {
-        x: Math.max(0, Math.min(canvas.width, x)),
-        y: Math.max(0, Math.min(canvas.height, y))
-      };
-    }
-
-    const canvasAspect = canvas.width / canvas.height;
-    const rectAspect = rect.width / rect.height;
-
-    let drawW = rect.width;
-    let drawH = rect.height;
-    let offsetX = rect.left;
-    let offsetY = rect.top;
-
-    if (rectAspect > canvasAspect) {
-      drawW = rect.height * canvasAspect;
-      offsetX = rect.left + (rect.width - drawW) / 2;
-    } else {
-      drawH = rect.width / canvasAspect;
-      offsetY = rect.top + (rect.height - drawH) / 2;
-    }
-
-    const x = ((clientX - offsetX) / drawW) * canvas.width;
-    const y = ((clientY - offsetY) / drawH) * canvas.height;
+    const x = ((clientX - rect.left) / rect.width) * canvas.width;
+    const y = ((clientY - rect.top) / rect.height) * canvas.height;
     return {
       x: Math.max(0, Math.min(canvas.width, x)),
       y: Math.max(0, Math.min(canvas.height, y))
@@ -622,6 +484,8 @@
       doorOpenRatio: 0,
       closedIdleTimer: 0,
       callQueue: [],
+      // 他階からボタンが押された状態でプレイヤーが降りた際、その呼び出しが処理されるまで再乗車不可にするフラグ
+      playerBlockedUntilCallCleared: false,
       speed: 180,
 
       reset() {
@@ -633,12 +497,20 @@
         this.doorOpenRatio = 0;
         this.closedIdleTimer = 0;
         this.callQueue = [];
+        this.playerBlockedUntilCallCleared = false;
       },
 
       hasOccupant() {
         const playerInside = player.state === 'ELEVATOR' && player.elevObj === this;
         const enemyInside = enemies.some((e) => e.state === 'ELEVATOR' && e.elevObj === this);
         return playerInside || enemyInside;
+      },
+
+      hasPendingOtherFloorCall(excludeFloor = null) {
+        if (this.state === 'MOVING' && this.targetFloor !== excludeFloor) {
+          return true;
+        }
+        return this.callQueue.some((item) => item.floor !== excludeFloor);
       },
 
       requestFloor(floor) {
@@ -701,6 +573,11 @@
       update(dt) {
         const playerInside = player.state === 'ELEVATOR' && player.elevObj === this;
 
+        // 呼び出しキューや移動がなくなったら、降りたプレイヤーの再乗車制限を解除
+        if (this.playerBlockedUntilCallCleared && this.callQueue.length === 0 && this.state !== 'MOVING') {
+          this.playerBlockedUntilCallCleared = false;
+        }
+
         if (this.state === 'IDLE') {
           if (this.callQueue.length > 0) {
             const waitingForPlayerAim =
@@ -743,6 +620,7 @@
             } else {
               this.state = 'IDLE';
               this.closedIdleTimer = 0;
+              this.playerBlockedUntilCallCleared = false;
               if (playerInside) {
                 player.elevAimFloor = this.currentFloor;
                 player.elevAimHoldTimer = 0;
@@ -754,6 +632,7 @@
           }
         }
 
+        // 扉が閉じたまま（IDLE）同じ階に人が乗っている状態が3.0秒続いたら自動で扉を開く
         if (this.state === 'IDLE' && this.hasOccupant()) {
           this.closedIdleTimer += dt;
           if (this.closedIdleTimer >= 3.0) {
@@ -821,8 +700,12 @@
       if (code === 'KeyW' || code === 'ArrowUp') {
         for (const elev of elevators) {
           if (Math.abs(player.x - elev.x) < 34) {
-            const othersWaiting = elev.callQueue.some((item) => item.floor !== player.floor);
-            if (player.elevExitCooldown > 0 && othersWaiting) {
+            // 他階でボタンが押されており、プレイヤーが再乗車ブロック中なら乗れない（呼び出し側優先）
+            const otherCallWaiting = elev.hasPendingOtherFloorCall(player.floor);
+            if (elev.playerBlockedUntilCallCleared && otherCallWaiting) {
+              return;
+            }
+            if (player.elevExitCooldown > 0 && otherCallWaiting) {
               elev.requestFloor(player.floor);
               return;
             }
@@ -1142,15 +1025,14 @@
       player.floor = elev.currentFloor;
 
       if (elev.state === 'DOOR_OPEN') {
-        if (horizInput < -0.35) {
+        if (horizInput < -0.35 || horizInput > 0.35) {
+          const exitDir = horizInput < -0.35 ? -1 : 1;
+          // どこかの階で呼び出しボタンが押されていれば、その呼び出しが処理されるまで再乗車不可
+          if (elev.hasPendingOtherFloorCall(elev.currentFloor)) {
+            elev.playerBlockedUntilCallCleared = true;
+          }
           player.state = 'WALKING';
-          player.x = elev.x - 26;
-          player.elevObj = null;
-          player.elevExitCooldown = 1.2;
-          return;
-        } else if (horizInput > 0.35) {
-          player.state = 'WALKING';
-          player.x = elev.x + 26;
+          player.x = elev.x + exitDir * 26;
           player.elevObj = null;
           player.elevExitCooldown = 1.2;
           return;
@@ -1670,40 +1552,6 @@
     // プレイヤー描画
     drawCharacter(player.x, player.y, '#0284c7', '#0369a1', 'YOU', 1);
 
-    // 操作ガイド表示
-    if (gameState === 'PLAYING' || gameState === 'COUNTDOWN') {
-      if (player.state === 'ELEVATOR' && player.elevObj) {
-        const elev = player.elevObj;
-        const guideText = elev.state === 'DOOR_OPEN'
-          ? '[上下]階選択 / [左右]降りる'
-          : '[上下]階選択(1秒キープで発進)';
-        ctx.fillStyle = '#0369a1';
-        ctx.font = 'bold 11px sans-serif';
-        ctx.textAlign = 'center';
-        ctx.fillText(guideText, player.x, player.y - 72);
-        ctx.textAlign = 'left';
-      } else if (player.state === 'WALKING') {
-        const nearElev = elevators.some((e) => Math.abs(player.x - e.x) < 34);
-        const escList = getEscalatorsAtPlayer();
-        if (nearElev) {
-          ctx.fillStyle = '#292524';
-          ctx.font = 'bold 12px sans-serif';
-          ctx.textAlign = 'center';
-          ctx.fillText('[↑ / W]', player.x, player.y - 45);
-          ctx.textAlign = 'left';
-        } else if (escList.length > 0) {
-          const hasUp = escList.some((e) => e.type === 'UP');
-          const hasDown = escList.some((e) => e.type === 'DOWN');
-          const hint = hasUp && hasDown ? '[↑]上 / [↓]下' : '[↑ / W]';
-          ctx.fillStyle = '#292524';
-          ctx.font = 'bold 12px sans-serif';
-          ctx.textAlign = 'center';
-          ctx.fillText(hint, player.x, player.y - 45);
-          ctx.textAlign = 'left';
-        }
-      }
-    }
-
     // 敵描画
     for (const enemy of enemies) {
       const label = enemy.preferEscalator ? '鬼★' : '鬼';
@@ -1766,51 +1614,54 @@
     ctx.restore();
   }
 
-  // エレベーター内の行先照準HUD
+  // エレベーター内の行先照準HUD（スマホでもはっきり見える大型パネル）
   function drawElevatorAimHUD(elev) {
-    const panelX = elev.id === 'LEFT' ? elev.x + 42 : elev.x - 42;
-    const panelY = elev.y - 52;
-    const panelW = 34;
-    const panelH = 82;
+    const panelW = 64;
+    const panelH = 148;
+    const rawX = elev.id === 'LEFT' ? elev.x + 68 : elev.x - 68;
+    const panelX = Math.max(BUILDING_LEFT + panelW / 2 + 6, Math.min(BUILDING_RIGHT - panelW / 2 - 6, rawX));
+    const panelY = Math.max(panelH / 2 + 28, Math.min(BASE_Y - panelH / 2 - 8, elev.y - 46));
 
     ctx.save();
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
-    ctx.strokeStyle = '#94a3b8';
-    ctx.lineWidth = 1.5;
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.92)';
+    ctx.strokeStyle = '#38bdf8';
+    ctx.lineWidth = 2.5;
     ctx.beginPath();
-    ctx.roundRect(panelX - panelW / 2, panelY - panelH / 2, panelW, panelH, 6);
+    ctx.roundRect(panelX - panelW / 2, panelY - panelH / 2, panelW, panelH, 10);
     ctx.fill();
     ctx.stroke();
 
     for (let f = NUM_FLOORS; f >= 1; f--) {
       const rowIdx = NUM_FLOORS - f;
-      const ry = panelY - 28 + rowIdx * 13;
+      const ry = panelY - 52 + rowIdx * 22;
       const isAimed = player.elevAimFloor === f;
       const isCurrent = elev.currentFloor === f;
 
       if (isAimed) {
         ctx.fillStyle = isCurrent ? '#475569' : '#0284c7';
-        ctx.fillRect(panelX - 13, ry - 6, 26, 11);
+        ctx.beginPath();
+        ctx.roundRect(panelX - 25, ry - 9, 50, 18, 4);
+        ctx.fill();
       }
 
       ctx.fillStyle = isAimed ? '#ffffff' : isCurrent ? '#38bdf8' : '#cbd5e1';
-      ctx.font = isAimed ? 'bold 10px monospace' : '9px monospace';
+      ctx.font = isAimed ? 'bold 15px monospace' : 'bold 13px monospace';
       ctx.textAlign = 'center';
-      ctx.fillText(`${f}F`, panelX, ry + 3);
+      ctx.fillText(`${f}F`, panelX, ry + 5);
     }
 
     if (player.elevAimFloor !== elev.currentFloor && elev.state === 'IDLE') {
       const ratio = Math.min(1, player.elevAimHoldTimer / 1.0);
       ctx.fillStyle = '#334155';
-      ctx.fillRect(panelX - 13, panelY + 33, 26, 4);
+      ctx.fillRect(panelX - 25, panelY + 58, 50, 7);
       ctx.fillStyle = '#38bdf8';
-      ctx.fillRect(panelX - 13, panelY + 33, 26 * ratio, 4);
+      ctx.fillRect(panelX - 25, panelY + 58, 50 * ratio, 7);
     } else if (elev.state === 'IDLE') {
       const remainRatio = Math.max(0, 1 - elev.closedIdleTimer / 3.0);
       ctx.fillStyle = '#334155';
-      ctx.fillRect(panelX - 13, panelY + 33, 26, 4);
+      ctx.fillRect(panelX - 25, panelY + 58, 50, 7);
       ctx.fillStyle = '#f59e0b';
-      ctx.fillRect(panelX - 13, panelY + 33, 26 * remainRatio, 4);
+      ctx.fillRect(panelX - 25, panelY + 58, 50 * remainRatio, 7);
     }
 
     ctx.restore();
@@ -1924,7 +1775,6 @@
 
   initEscalators();
   buildBackgroundCache();
-  syncFullscreenLabels();
   requestAnimationFrame((ts) => {
     lastTimestamp = ts;
     gameLoop(ts);
