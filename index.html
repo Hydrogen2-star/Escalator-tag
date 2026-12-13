@@ -18,7 +18,7 @@
       height: 100dvh;
       overflow: hidden;
       touch-action: none;
-      background: #1e293b;
+      background: linear-gradient(180deg, #bae6fd 0%, #f5efe6 55%, #e6dccb 100%);
       color: #292524;
       font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
     }
@@ -34,18 +34,24 @@
     }
     #canvas-wrap {
       position: relative;
-      width: 100vw;
-      height: 100dvh;
+      width: 100%;
+      height: 100%;
       display: flex;
       align-items: center;
       justify-content: center;
     }
     canvas {
       display: block;
-      width: 100vw;
-      height: 100dvh;
+      width: 100%;
+      height: 100%;
       object-fit: contain;
       touch-action: none;
+    }
+    /* スマホ・タッチ画面または横長狭幅時は上下余白をなくして画面いっぱいに広げる */
+    @media (pointer: coarse), (max-width: 900px) and (orientation: landscape) {
+      canvas {
+        object-fit: fill;
+      }
     }
     #hud-bar {
       position: absolute;
@@ -55,14 +61,21 @@
       display: flex;
       justify-content: space-between;
       align-items: center;
+      gap: 8px;
       pointer-events: none;
       z-index: 5;
       font-size: clamp(11px, 1.8vw, 15px);
       font-weight: 700;
       text-shadow: 0 1px 2px rgba(255, 255, 255, 0.85);
     }
+    .hud-stats {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
     .hud-pill {
-      background: rgba(255, 252, 247, 0.78);
+      background: rgba(255, 252, 247, 0.82);
       backdrop-filter: blur(4px);
       padding: 3px 10px;
       border-radius: 999px;
@@ -79,6 +92,24 @@
     }
     .hud-pill.danger span {
       color: #dc2626;
+    }
+    #fullscreen-btn {
+      pointer-events: auto;
+      background: rgba(15, 23, 42, 0.82);
+      color: #f8fafc;
+      border: 1px solid rgba(255, 255, 255, 0.35);
+      padding: 4px 11px;
+      border-radius: 999px;
+      font-size: clamp(11px, 1.6vw, 13px);
+      font-weight: 700;
+      cursor: pointer;
+      box-shadow: 0 2px 8px rgba(15, 23, 42, 0.25);
+    }
+    #fullscreen-btn:hover {
+      filter: brightness(1.1);
+    }
+    #fullscreen-btn:active {
+      transform: scale(0.96);
     }
     #overlay {
       position: absolute;
@@ -115,7 +146,14 @@
       font-weight: 800;
       margin-bottom: 14px;
     }
-    button {
+    .overlay-actions {
+      display: flex;
+      gap: 12px;
+      align-items: center;
+      justify-content: center;
+      flex-wrap: wrap;
+    }
+    .primary-btn {
       background: linear-gradient(135deg, #0284c7 0%, #0369a1 100%);
       color: white;
       border: none;
@@ -127,11 +165,28 @@
       box-shadow: 0 6px 18px rgba(2, 132, 199, 0.3);
       transition: transform 0.12s, box-shadow 0.12s, filter 0.12s;
     }
-    button:hover {
+    .primary-btn:hover {
       filter: brightness(1.06);
       box-shadow: 0 8px 22px rgba(2, 132, 199, 0.4);
     }
-    button:active {
+    .primary-btn:active {
+      transform: scale(0.97);
+    }
+    .secondary-btn {
+      background: #fffcf7;
+      color: #0369a1;
+      border: 1.5px solid #0284c7;
+      padding: 10px 20px;
+      font-size: clamp(13px, 1.9vw, 16px);
+      font-weight: 700;
+      border-radius: 8px;
+      cursor: pointer;
+      transition: transform 0.12s, background 0.12s;
+    }
+    .secondary-btn:hover {
+      background: #e0f2fe;
+    }
+    .secondary-btn:active {
       transform: scale(0.97);
     }
   </style>
@@ -140,9 +195,12 @@
 
 <div id="game-screen">
   <div id="hud-bar">
-    <div class="hud-pill">TIME<span id="time-display">0.00</span>s</div>
-    <div class="hud-pill best">BEST<span id="best-display">0.00</span>s</div>
-    <div class="hud-pill danger">CHASERS<span id="enemy-display">0</span></div>
+    <div class="hud-stats">
+      <div class="hud-pill">TIME<span id="time-display">0.00</span>s</div>
+      <div class="hud-pill best">BEST<span id="best-display">0.00</span>s</div>
+      <div class="hud-pill danger">CHASERS<span id="enemy-display">0</span></div>
+    </div>
+    <button id="fullscreen-btn" type="button">FULLSCREEN</button>
   </div>
 
   <div id="canvas-wrap">
@@ -157,12 +215,16 @@
       エスカレーター乗車中の鬼に触れてもセーフ。
     </p>
     <div id="final-score" class="hidden"></div>
-    <button id="start-btn">START GAME</button>
+    <div class="overlay-actions">
+      <button id="start-btn" class="primary-btn" type="button">START GAME</button>
+      <button id="overlay-fs-btn" class="secondary-btn" type="button">全画面モード</button>
+    </div>
   </div>
 </div>
 
 <script>
 (() => {
+  const gameScreen = document.getElementById('game-screen');
   const canvas = document.getElementById('gameCanvas');
   const ctx = canvas.getContext('2d');
 
@@ -170,11 +232,57 @@
   const timeDisplay = document.getElementById('time-display');
   const bestDisplay = document.getElementById('best-display');
   const enemyDisplay = document.getElementById('enemy-display');
+  const fullscreenBtn = document.getElementById('fullscreen-btn');
+  const overlayFsBtn = document.getElementById('overlay-fs-btn');
   const overlay = document.getElementById('overlay');
   const overlayTitle = document.getElementById('overlay-title');
   const overlayDesc = document.getElementById('overlay-desc');
   const finalScore = document.getElementById('final-score');
   const startBtn = document.getElementById('start-btn');
+
+  let pseudoFullscreen = false;
+
+  function isFullscreenActive() {
+    return Boolean(document.fullscreenElement || document.webkitFullscreenElement || pseudoFullscreen);
+  }
+
+  function syncFullscreenLabels() {
+    const active = isFullscreenActive();
+    fullscreenBtn.textContent = active ? 'EXIT FS' : 'FULLSCREEN';
+    overlayFsBtn.textContent = active ? '全画面を解除' : '全画面モード';
+  }
+
+  async function toggleFullscreen() {
+    const target = gameScreen;
+    try {
+      if (!document.fullscreenElement && !document.webkitFullscreenElement) {
+        if (target.requestFullscreen) {
+          await target.requestFullscreen({ navigationUI: 'hide' }).catch(() => target.requestFullscreen());
+          pseudoFullscreen = false;
+        } else if (target.webkitRequestFullscreen) {
+          target.webkitRequestFullscreen();
+          pseudoFullscreen = false;
+        } else {
+          pseudoFullscreen = !pseudoFullscreen;
+        }
+      } else {
+        if (document.exitFullscreen) {
+          await document.exitFullscreen();
+        } else if (document.webkitExitFullscreen) {
+          document.webkitExitFullscreen();
+        }
+        pseudoFullscreen = false;
+      }
+    } catch (_) {
+      pseudoFullscreen = !pseudoFullscreen;
+    }
+    syncFullscreenLabels();
+  }
+
+  document.addEventListener('fullscreenchange', syncFullscreenLabels);
+  document.addEventListener('webkitfullscreenchange', syncFullscreenLabels);
+  fullscreenBtn.addEventListener('click', toggleFullscreen);
+  overlayFsBtn.addEventListener('click', toggleFullscreen);
 
   // 定数設定
   const NUM_FLOORS = 5;
@@ -249,9 +357,28 @@
     keys[e.code] = false;
   });
 
-  // 画面座標 -> キャンバス論理座標変換（object-fit: contain 対応）
+  function usesFillFit() {
+    const isCoarse = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+    const isSmallLandscape = window.innerWidth <= 900 && window.innerWidth > window.innerHeight;
+    return Boolean(isCoarse || isSmallLandscape);
+  }
+
+  // 画面座標 -> キャンバス論理座標変換（contain / fill 両対応）
   function clientToCanvasCoords(clientX, clientY) {
     const rect = canvas.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) {
+      return { x: canvas.width / 2, y: canvas.height / 2 };
+    }
+
+    if (usesFillFit()) {
+      const x = ((clientX - rect.left) / rect.width) * canvas.width;
+      const y = ((clientY - rect.top) / rect.height) * canvas.height;
+      return {
+        x: Math.max(0, Math.min(canvas.width, x)),
+        y: Math.max(0, Math.min(canvas.height, y))
+      };
+    }
+
     const canvasAspect = canvas.width / canvas.height;
     const rectAspect = rect.width / rect.height;
 
@@ -1543,6 +1670,40 @@
     // プレイヤー描画
     drawCharacter(player.x, player.y, '#0284c7', '#0369a1', 'YOU', 1);
 
+    // 操作ガイド表示
+    if (gameState === 'PLAYING' || gameState === 'COUNTDOWN') {
+      if (player.state === 'ELEVATOR' && player.elevObj) {
+        const elev = player.elevObj;
+        const guideText = elev.state === 'DOOR_OPEN'
+          ? '[上下]階選択 / [左右]降りる'
+          : '[上下]階選択(1秒キープで発進)';
+        ctx.fillStyle = '#0369a1';
+        ctx.font = 'bold 11px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(guideText, player.x, player.y - 72);
+        ctx.textAlign = 'left';
+      } else if (player.state === 'WALKING') {
+        const nearElev = elevators.some((e) => Math.abs(player.x - e.x) < 34);
+        const escList = getEscalatorsAtPlayer();
+        if (nearElev) {
+          ctx.fillStyle = '#292524';
+          ctx.font = 'bold 12px sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillText('[↑ / W]', player.x, player.y - 45);
+          ctx.textAlign = 'left';
+        } else if (escList.length > 0) {
+          const hasUp = escList.some((e) => e.type === 'UP');
+          const hasDown = escList.some((e) => e.type === 'DOWN');
+          const hint = hasUp && hasDown ? '[↑]上 / [↓]下' : '[↑ / W]';
+          ctx.fillStyle = '#292524';
+          ctx.font = 'bold 12px sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillText(hint, player.x, player.y - 45);
+          ctx.textAlign = 'left';
+        }
+      }
+    }
+
     // 敵描画
     for (const enemy of enemies) {
       const label = enemy.preferEscalator ? '鬼★' : '鬼';
@@ -1763,6 +1924,7 @@
 
   initEscalators();
   buildBackgroundCache();
+  syncFullscreenLabels();
   requestAnimationFrame((ts) => {
     lastTimestamp = ts;
     gameLoop(ts);
