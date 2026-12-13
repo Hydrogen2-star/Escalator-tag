@@ -43,11 +43,11 @@
       align-items: center;
       justify-content: center;
     }
-    /* スマホ縦画面：横幅100vwいっぱいに広げ、縦画面ステージ比率（620:760）に合わせる */
+    /* スマホ縦画面：横幅100vwいっぱいで縦横比 1:1（正方形） */
     @media (orientation: portrait) {
       #canvas-wrap {
         width: 100vw;
-        height: calc(100vw * (760 / 620));
+        height: 100vw;
         max-width: 100vw;
         max-height: 100dvh;
       }
@@ -223,14 +223,14 @@
 
   function buildStageConfig(portrait) {
     if (portrait) {
-      // 縦画面専用：中央の階数表示（x=310）のすぐ横に左右エスカレーターを寄せて間隔を狭め、横幅いっぱいに大きく表示
+      // 縦画面専用：縦横比 1:1（620x620）、中央の階数表示のすぐ横にエスカレーターを寄せて間隔を狭めた構成
       return {
         isPortrait: true,
         canvasW: 620,
-        canvasH: 760,
+        canvasH: 620,
         centerX: 310,
-        floorHeight: 135,
-        baseY: 710,
+        floorHeight: 110,
+        baseY: 580,
         buildingLeft: 20,
         buildingRight: 600,
         elevatorWidth: 50,
@@ -778,6 +778,11 @@
     const nextCfg = buildStageConfig(portrait);
     const dimChanged = !stageConfig || stageConfig.isPortrait !== nextCfg.isPortrait;
 
+    // 向き・寸法が変わっていないのに毎フレーム座標を上書きするとエレベーター移動がリセットされるためスキップ
+    if (!forceResetEntities && !dimChanged) {
+      return;
+    }
+
     stageConfig = nextCfg;
     if (canvas.width !== stageConfig.canvasW || canvas.height !== stageConfig.canvasH) {
       canvas.width = stageConfig.canvasW;
@@ -800,6 +805,7 @@
     }
 
     if (forceResetEntities || dimChanged) {
+      elevators.forEach((e) => e.reset());
       player.reset();
       enemies = [];
       enemySpawnCount = 0;
