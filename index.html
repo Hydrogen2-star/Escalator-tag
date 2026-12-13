@@ -43,11 +43,11 @@
       align-items: center;
       justify-content: center;
     }
-    /* スマホ縦画面：横幅100vwのまま、縦横比 6:5（高さ = 幅 * 5/6）にする */
+    /* スマホ縦画面：横幅100vwいっぱいに広げ、縦画面ステージ比率（620:760）に合わせる */
     @media (orientation: portrait) {
       #canvas-wrap {
         width: 100vw;
-        height: calc(100vw * (5 / 6));
+        height: calc(100vw * (760 / 620));
         max-width: 100vw;
         max-height: 100dvh;
       }
@@ -191,41 +191,185 @@
   const finalScore = document.getElementById('final-score');
   const startBtn = document.getElementById('start-btn');
 
-  // 定数設定
+  // ステージ構成（向きに応じて動的切替）
   const NUM_FLOORS = 5;
-  const FLOOR_HEIGHT = 110;
-  const BASE_Y = 580; // 1Fの床Y座標
-  const BUILDING_LEFT = 35;
-  const BUILDING_RIGHT = 1005;
-
-  // エレベーター設定 (左右に1基ずつ)
-  const ELEVATOR_WIDTH = 56;
-  const ELEVATOR_HEIGHT = 54;
-  const ELEVATOR_X_LEFT = 92;
-  const ELEVATOR_X_RIGHT = 948;
-
-  // 1F入口(右エレベーター＆1Fランプと被らない位置)
-  const SPAWN_X = 848;
-  const GATE_W = 36;
-  const GATE_H = 56;
-  const TUNNEL_DX = 34;
-  const TUNNEL_DY = -24;
-
-  // エスカレーター速度
   const ESCALATOR_SPEED = 92; // px/sec
-
-  // プレイヤー・敵パラメータ
   const PLAYER_SPEED = 225;
   const ENEMY_SPEED = 185;
   const ENTITY_W = 20;
   const ENTITY_H = 34;
 
-  // フローティング丸スティック状態（キャンバス論理座標系）
   const STICK_MAX_RADIUS = 58;
   const STICK_KNOB_RADIUS = 23;
   const STICK_DEADZONE = 12;
   const STICK_VERTICAL_TRIGGER = 28;
 
+  let stageConfig = null;
+  let escalators = [];
+  let elevators = [];
+
+  const bgCache = document.createElement('canvas');
+
+  function getFloorY(floor) {
+    return stageConfig.baseY - (floor - 1) * stageConfig.floorHeight;
+  }
+
+  function isPortraitMode() {
+    if (window.matchMedia && window.matchMedia('(orientation: portrait)').matches) {
+      return true;
+    }
+    return window.innerHeight > window.innerWidth;
+  }
+
+  function buildStageConfig(portrait) {
+    if (portrait) {
+      // 縦画面専用：中央の階数表示（x=310）のすぐ横に左右エスカレーターを寄せて間隔を狭め、横幅いっぱいに大きく表示
+      return {
+        isPortrait: true,
+        canvasW: 620,
+        canvasH: 760,
+        centerX: 310,
+        floorHeight: 135,
+        baseY: 710,
+        buildingLeft: 20,
+        buildingRight: 600,
+        elevatorWidth: 50,
+        elevatorHeight: 54,
+        elevatorXLeft: 62,
+        elevatorXRight: 558,
+        spawnX: 492,
+        gateW: 34,
+        gateH: 56,
+        tunnelDx: 22,
+        tunnelDy: -22,
+        escSystems: [
+          { baseLeft: 158, baseRight: 256 },
+          { baseLeft: 364, baseRight: 462 },
+        ],
+        pillarXs: [118, 282, 338, 502],
+        rayBaseXs: [120, 235, 350, 465]
+      };
+    }
+
+    return {
+      isPortrait: false,
+      canvasW: 1040,
+      canvasH: 620,
+      centerX: 520,
+      floorHeight: 110,
+      baseY: 580,
+      buildingLeft: 35,
+      buildingRight: 1005,
+      elevatorWidth: 56,
+      elevatorHeight: 54,
+      elevatorXLeft: 92,
+      elevatorXRight: 948,
+      spawnX: 848,
+      gateW: 36,
+      gateH: 56,
+      tunnelDx: 34,
+      tunnelDy: -24,
+      escSystems: [
+        { baseLeft: 210, baseRight: 350 },
+        { baseLeft: 620, baseRight: 760 },
+      ],
+      pillarXs: [165, 485, 555, 875],
+      rayBaseXs: [240, 435, 630, 825]
+    };
+  }
+
+  function initEscalators() {
+    escalators.length = 0;
+    stageConfig.escSystems.forEach((sys) => {
+      for (let f = 1; f < NUM_FLOORS; f++) {
+        const isOdd = f % 2 === 1;
+        const leftX = sys.baseLeft;
+        const rightX = sys.baseRight;
+
+        if (isOdd) {
+          escalators.push({
+            type: 'UP',
+            fromFloor: f,
+            toFloor: f + 1,
+            startX: leftX,
+            startY: getFloorY(f),
+            endX: rightX,
+            endY: getFloorY(f + 1),
+          });
+          escalators.push({
+            type: 'DOWN',
+            fromFloor: f + 1,
+            toFloor: f,
+            startX: leftX,
+            startY: getFloorY(f + 1),
+            endX: rightX,
+            endY: getFloorY(f),
+          });
+        } else {
+          escalators.push({
+            type: 'UP',
+            fromFloor: f,
+            toFloor: f + 1,
+            startX: rightX,
+            startY: getFloorY(f),
+            endX: leftX,
+            endY: getFloorY(f + 1),
+          });
+          escalators.push({
+            type: 'DOWN',
+            fromFloor: f + 1,
+            toFloor: f,
+            startX: rightX,
+            startY: getFloorY(f + 1),
+            endX: leftX,
+            endY: getFloorY(f),
+          });
+        }
+      }
+    });
+  }
+
+  function buildBackgroundCache() {
+    bgCache.width = canvas.width;
+    bgCache.height = canvas.height;
+    const bctx = bgCache.getContext('2d');
+    const topY = Math.max(0, getFloorY(NUM_FLOORS) - 85);
+    const totalH = stageConfig.baseY - topY;
+
+    const bgGrad = bctx.createLinearGradient(0, topY, 0, stageConfig.baseY);
+    bgGrad.addColorStop(0, '#dbeafe');
+    bgGrad.addColorStop(0.38, '#f8f6f2');
+    bgGrad.addColorStop(1, '#f3ece1');
+    bctx.fillStyle = bgGrad;
+    bctx.fillRect(
+      stageConfig.buildingLeft,
+      topY,
+      stageConfig.buildingRight - stageConfig.buildingLeft,
+      totalH
+    );
+
+    bctx.fillStyle = 'rgba(214, 198, 175, 0.24)';
+    for (const px of stageConfig.pillarXs) {
+      bctx.fillRect(px - 8, topY, 16, totalH);
+    }
+
+    for (let i = 0; i < stageConfig.rayBaseXs.length; i++) {
+      const rx = stageConfig.rayBaseXs[i];
+      const rayGrad = bctx.createLinearGradient(rx, topY, rx + 70, stageConfig.baseY);
+      rayGrad.addColorStop(0, 'rgba(255, 255, 255, 0.34)');
+      rayGrad.addColorStop(1, 'rgba(255, 255, 255, 0.0)');
+      bctx.fillStyle = rayGrad;
+      bctx.beginPath();
+      bctx.moveTo(rx, topY);
+      bctx.lineTo(rx + 55, topY);
+      bctx.lineTo(rx + 125, stageConfig.baseY);
+      bctx.lineTo(rx + 45, stageConfig.baseY);
+      bctx.closePath();
+      bctx.fill();
+    }
+  }
+
+  // フローティング丸スティック状態（キャンバス論理座標系）
   const stick = {
     active: false,
     pointerId: null,
@@ -369,73 +513,10 @@
   gameScreen.addEventListener('pointerup', onPointerRelease);
   gameScreen.addEventListener('pointercancel', onPointerRelease);
 
-  // 床のY座標取得 (floor: 1〜5)
-  function getFloorY(floor) {
-    return BASE_Y - (floor - 1) * FLOOR_HEIGHT;
-  }
-
-  // エスカレーターデータ生成
-  const escalators = [];
-  function initEscalators() {
-    escalators.length = 0;
-    const systems = [
-      { baseLeft: 210, baseRight: 350 },
-      { baseLeft: 620, baseRight: 760 },
-    ];
-
-    systems.forEach((sys) => {
-      for (let f = 1; f < NUM_FLOORS; f++) {
-        const isOdd = f % 2 === 1;
-        const leftX = sys.baseLeft;
-        const rightX = sys.baseRight;
-
-        if (isOdd) {
-          escalators.push({
-            type: 'UP',
-            fromFloor: f,
-            toFloor: f + 1,
-            startX: leftX,
-            startY: getFloorY(f),
-            endX: rightX,
-            endY: getFloorY(f + 1),
-          });
-          escalators.push({
-            type: 'DOWN',
-            fromFloor: f + 1,
-            toFloor: f,
-            startX: leftX,
-            startY: getFloorY(f + 1),
-            endX: rightX,
-            endY: getFloorY(f),
-          });
-        } else {
-          escalators.push({
-            type: 'UP',
-            fromFloor: f,
-            toFloor: f + 1,
-            startX: rightX,
-            startY: getFloorY(f),
-            endX: leftX,
-            endY: getFloorY(f + 1),
-          });
-          escalators.push({
-            type: 'DOWN',
-            fromFloor: f + 1,
-            toFloor: f,
-            startX: rightX,
-            startY: getFloorY(f + 1),
-            endX: leftX,
-            endY: getFloorY(f),
-          });
-        }
-      }
-    });
-  }
-
   // プレイヤー
   const player = {
     x: 520,
-    y: getFloorY(1),
+    y: 580,
     floor: 1,
     state: 'WALKING',
     escObj: null,
@@ -450,7 +531,7 @@
     facing: 1,
 
     reset() {
-      this.x = 520;
+      this.x = stageConfig.centerX;
       this.floor = 1;
       this.y = getFloorY(1);
       this.state = 'WALKING';
@@ -487,7 +568,7 @@
       }
       this.floor = elev.currentFloor;
       this.y = getFloorY(this.floor);
-      this.x = elev.x + exitDir * 26;
+      this.x = elev.x + exitDir * 24;
       this.state = 'WALKING';
       this.elevObj = null;
       this.elevAimFloor = this.floor;
@@ -518,6 +599,7 @@
       speed: 180,
 
       reset() {
+        this.x = id === 'LEFT' ? stageConfig.elevatorXLeft : stageConfig.elevatorXRight;
         this.currentFloor = 1;
         this.targetFloor = 1;
         this.y = getFloorY(1);
@@ -691,20 +773,51 @@
     };
   }
 
-  const elevators = [
-    createElevator('LEFT', ELEVATOR_X_LEFT),
-    createElevator('RIGHT', ELEVATOR_X_RIGHT),
-  ];
+  function applyStageLayout(forceResetEntities = false) {
+    const portrait = isPortraitMode();
+    const nextCfg = buildStageConfig(portrait);
+    const dimChanged = !stageConfig || stageConfig.isPortrait !== nextCfg.isPortrait;
+
+    stageConfig = nextCfg;
+    if (canvas.width !== stageConfig.canvasW || canvas.height !== stageConfig.canvasH) {
+      canvas.width = stageConfig.canvasW;
+      canvas.height = stageConfig.canvasH;
+    }
+
+    initEscalators();
+    buildBackgroundCache();
+
+    if (!elevators.length) {
+      elevators = [
+        createElevator('LEFT', stageConfig.elevatorXLeft),
+        createElevator('RIGHT', stageConfig.elevatorXRight),
+      ];
+    } else {
+      elevators[0].x = stageConfig.elevatorXLeft;
+      elevators[1].x = stageConfig.elevatorXRight;
+      elevators[0].y = getFloorY(elevators[0].currentFloor);
+      elevators[1].y = getFloorY(elevators[1].currentFloor);
+    }
+
+    if (forceResetEntities || dimChanged) {
+      player.reset();
+      enemies = [];
+      enemySpawnCount = 0;
+      enemyDisplay.textContent = '0';
+      if (gameState === 'PLAYING' || gameState === 'COUNTDOWN') {
+        spawnEnemy();
+      }
+    }
+  }
 
   function spawnEnemy() {
     enemySpawnCount += 1;
-    // 約7割の鬼は1〜2階差の移動でエスカレーターを優先する傾向を持たせる
     const preferEscalator = Math.random() < 0.7;
     const strategy = preferEscalator ? 'FLOOR_FIRST' : (Math.random() < 0.65 ? 'SIDE_FIRST' : 'FLOOR_FIRST');
 
     enemies.push({
-      x: SPAWN_X + TUNNEL_DX,
-      y: getFloorY(1) + TUNNEL_DY,
+      x: stageConfig.spawnX + stageConfig.tunnelDx,
+      y: getFloorY(1) + stageConfig.tunnelDy,
       floor: 1,
       state: 'ENTERING',
       enterProgress: 0,
@@ -876,8 +989,8 @@
           const walkToElev = Math.abs(elev.x - curr.x) / ENEMY_SPEED;
           const elevWait = (elev.state === 'DOOR_OPEN' && elev.currentFloor === curr.floor)
             ? 0.25
-            : (Math.abs(elev.currentFloor - curr.floor) * FLOOR_HEIGHT) / elev.speed + 2.5;
-          const elevTravel = (Math.abs(targetFloor - curr.floor) * FLOOR_HEIGHT) / elev.speed;
+            : (Math.abs(elev.currentFloor - curr.floor) * stageConfig.floorHeight) / elev.speed + 2.5;
+          const elevTravel = (Math.abs(targetFloor - curr.floor) * stageConfig.floorHeight) / elev.speed;
 
           let elevMult = 1.0;
           if (isShortFloorHop && enemy.preferEscalator) {
@@ -1000,7 +1113,10 @@
       if (horizInput !== 0) {
         player.facing = Math.sign(horizInput);
         player.x += horizInput * PLAYER_SPEED * dt;
-        player.x = Math.max(BUILDING_LEFT + 15, Math.min(BUILDING_RIGHT - 15, player.x));
+        player.x = Math.max(
+          stageConfig.buildingLeft + 15,
+          Math.min(stageConfig.buildingRight - 15, player.x)
+        );
       }
       player.y = getFloorY(player.floor);
 
@@ -1051,9 +1167,9 @@
 
   function updateEnemy(enemy, dt) {
     if (enemy.state === 'ENTERING') {
-      const startX = SPAWN_X + TUNNEL_DX;
-      const startY = getFloorY(1) + TUNNEL_DY;
-      const endX = SPAWN_X;
+      const startX = stageConfig.spawnX + stageConfig.tunnelDx;
+      const startY = getFloorY(1) + stageConfig.tunnelDy;
+      const endX = stageConfig.spawnX;
       const endY = getFloorY(1);
 
       enemy.enterProgress += dt * 0.9;
@@ -1083,7 +1199,10 @@
       if (Math.abs(diffX) > threshold) {
         const step = Math.min(Math.abs(diffX), ENEMY_SPEED * dt);
         enemy.x += Math.sign(diffX) * step;
-        enemy.x = Math.max(BUILDING_LEFT + 15, Math.min(BUILDING_RIGHT - 15, enemy.x));
+        enemy.x = Math.max(
+          stageConfig.buildingLeft + 15,
+          Math.min(stageConfig.buildingRight - 15, enemy.x)
+        );
       } else {
         if (goal.exactEscDrop) {
           enemy.x = goal.x;
@@ -1140,7 +1259,7 @@
 
       if (elev.state === 'DOOR_OPEN' && elev.currentFloor === enemy.elevTargetFloor) {
         enemy.state = 'WALKING';
-        enemy.x = elev.id === 'LEFT' ? elev.x + 28 : elev.x - 28;
+        enemy.x = elev.id === 'LEFT' ? elev.x + 24 : elev.x - 24;
         enemy.elevObj = null;
         enemy.targetGoal = null;
         enemy.elevTargetFloor = null;
@@ -1170,7 +1289,7 @@
 
   function startGame() {
     resetStick();
-    initEscalators();
+    applyStageLayout(true);
     elevators.forEach((e) => e.reset());
     player.reset();
     enemies = [];
@@ -1189,45 +1308,6 @@
   }
 
   startBtn.addEventListener('click', startGame);
-
-  // 軽量化用：背景キャッシュ
-  const bgCache = document.createElement('canvas');
-  bgCache.width = canvas.width;
-  bgCache.height = canvas.height;
-
-  function buildBackgroundCache() {
-    const bctx = bgCache.getContext('2d');
-    const topY = getFloorY(NUM_FLOORS) - 85;
-    const totalH = BASE_Y - topY;
-
-    const bgGrad = bctx.createLinearGradient(0, topY, 0, BASE_Y);
-    bgGrad.addColorStop(0, '#dbeafe');
-    bgGrad.addColorStop(0.38, '#f8f6f2');
-    bgGrad.addColorStop(1, '#f3ece1');
-    bctx.fillStyle = bgGrad;
-    bctx.fillRect(BUILDING_LEFT, topY, BUILDING_RIGHT - BUILDING_LEFT, totalH);
-
-    bctx.fillStyle = 'rgba(214, 198, 175, 0.24)';
-    const pillarXs = [165, 485, 555, 875];
-    for (const px of pillarXs) {
-      bctx.fillRect(px - 8, topY, 16, totalH);
-    }
-
-    for (let i = 0; i < 4; i++) {
-      const rx = 240 + i * 195;
-      const rayGrad = bctx.createLinearGradient(rx, topY, rx + 70, BASE_Y);
-      rayGrad.addColorStop(0, 'rgba(255, 255, 255, 0.34)');
-      rayGrad.addColorStop(1, 'rgba(255, 255, 255, 0.0)');
-      bctx.fillStyle = rayGrad;
-      bctx.beginPath();
-      bctx.moveTo(rx, topY);
-      bctx.lineTo(rx + 55, topY);
-      bctx.lineTo(rx + 125, BASE_Y);
-      bctx.lineTo(rx + 45, BASE_Y);
-      bctx.closePath();
-      bctx.fill();
-    }
-  }
 
   // エスカレーター描画
   function drawEscalatorUnit(esc, beltOffset) {
@@ -1353,15 +1433,15 @@
   // 1Fゲート：直方体通路を描画
   function drawSpawnGateCuboid() {
     const f1Y = getFloorY(1);
-    const frontLeft = SPAWN_X - GATE_W / 2;
-    const frontRight = SPAWN_X + GATE_W / 2;
-    const frontTop = f1Y - GATE_H;
+    const frontLeft = stageConfig.spawnX - stageConfig.gateW / 2;
+    const frontRight = stageConfig.spawnX + stageConfig.gateW / 2;
+    const frontTop = f1Y - stageConfig.gateH;
     const frontBottom = f1Y;
 
-    const backLeft = frontLeft + TUNNEL_DX;
-    const backRight = frontRight + TUNNEL_DX;
-    const backTop = frontTop + TUNNEL_DY;
-    const backBottom = frontBottom + TUNNEL_DY;
+    const backLeft = frontLeft + stageConfig.tunnelDx;
+    const backRight = frontRight + stageConfig.tunnelDx;
+    const backTop = frontTop + stageConfig.tunnelDy;
+    const backBottom = frontBottom + stageConfig.tunnelDy;
 
     ctx.fillStyle = 'rgba(100, 116, 139, 0.22)';
     ctx.beginPath();
@@ -1391,12 +1471,12 @@
     ctx.fill();
 
     ctx.fillStyle = 'rgba(30, 41, 59, 0.26)';
-    ctx.fillRect(backLeft, backTop, GATE_W, GATE_H);
+    ctx.fillRect(backLeft, backTop, stageConfig.gateW, stageConfig.gateH);
 
     ctx.strokeStyle = 'rgba(71, 85, 105, 0.55)';
     ctx.lineWidth = 1.3;
     ctx.beginPath();
-    ctx.rect(backLeft, backTop, GATE_W, GATE_H);
+    ctx.rect(backLeft, backTop, stageConfig.gateW, stageConfig.gateH);
     ctx.moveTo(frontLeft, frontTop);
     ctx.lineTo(backLeft, backTop);
     ctx.moveTo(frontRight, frontTop);
@@ -1409,12 +1489,12 @@
 
     ctx.strokeStyle = '#c27838';
     ctx.lineWidth = 2.5;
-    ctx.strokeRect(frontLeft, frontTop, GATE_W, GATE_H);
+    ctx.strokeRect(frontLeft, frontTop, stageConfig.gateW, stageConfig.gateH);
 
     ctx.fillStyle = '#965722';
     ctx.font = 'bold 10px sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText('GATE', SPAWN_X, frontTop - 6);
+    ctx.fillText('GATE', stageConfig.spawnX, frontTop - 6);
     ctx.textAlign = 'left';
   }
 
@@ -1426,25 +1506,25 @@
 
     // 左右エレベーターシャフト
     for (const elev of elevators) {
-      const sx = elev.x - ELEVATOR_WIDTH / 2;
-      const sy = getFloorY(NUM_FLOORS) - 78;
-      const sh = BASE_Y - sy;
+      const sx = elev.x - stageConfig.elevatorWidth / 2;
+      const sy = Math.max(0, getFloorY(NUM_FLOORS) - 78);
+      const sh = stageConfig.baseY - sy;
 
       ctx.fillStyle = 'rgba(203, 213, 225, 0.35)';
-      ctx.fillRect(sx, sy, ELEVATOR_WIDTH, sh);
+      ctx.fillRect(sx, sy, stageConfig.elevatorWidth, sh);
 
       ctx.strokeStyle = '#64748b';
       ctx.lineWidth = 1.5;
       ctx.beginPath();
       ctx.moveTo(elev.x - 5, sy);
-      ctx.lineTo(elev.x - 5, elev.y - ELEVATOR_HEIGHT);
+      ctx.lineTo(elev.x - 5, elev.y - stageConfig.elevatorHeight);
       ctx.moveTo(elev.x + 5, sy);
-      ctx.lineTo(elev.x + 5, elev.y - ELEVATOR_HEIGHT);
+      ctx.lineTo(elev.x + 5, elev.y - stageConfig.elevatorHeight);
       ctx.stroke();
 
       ctx.strokeStyle = '#475569';
       ctx.lineWidth = 2;
-      ctx.strokeRect(sx, sy, ELEVATOR_WIDTH, sh);
+      ctx.strokeRect(sx, sy, stageConfig.elevatorWidth, sh);
     }
 
     // 各階の床と階層ラベル・呼び出しランプ
@@ -1452,25 +1532,30 @@
       const y = getFloorY(f);
 
       ctx.fillStyle = '#dfd3c3';
-      ctx.fillRect(BUILDING_LEFT, y, BUILDING_RIGHT - BUILDING_LEFT, 7);
+      ctx.fillRect(
+        stageConfig.buildingLeft,
+        y,
+        stageConfig.buildingRight - stageConfig.buildingLeft,
+        7
+      );
       ctx.strokeStyle = '#9c8870';
       ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.moveTo(BUILDING_LEFT, y);
-      ctx.lineTo(BUILDING_RIGHT, y);
+      ctx.moveTo(stageConfig.buildingLeft, y);
+      ctx.lineTo(stageConfig.buildingRight, y);
       ctx.stroke();
 
       ctx.fillStyle = 'rgba(120, 90, 55, 0.18)';
-      ctx.font = '800 32px sans-serif';
+      ctx.font = stageConfig.isPortrait ? '800 26px sans-serif' : '800 32px sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText(`${f}F`, 520, y - 16);
+      ctx.fillText(`${f}F`, stageConfig.centerX, y - 16);
       ctx.textAlign = 'left';
 
       for (const elev of elevators) {
         const isCalled = elev.callQueue.some((item) => item.floor === f) || (elev.state === 'MOVING' && elev.targetFloor === f);
         const lampX = elev.id === 'LEFT'
-          ? elev.x + ELEVATOR_WIDTH / 2 + 10
-          : elev.x - ELEVATOR_WIDTH / 2 - 10;
+          ? elev.x + stageConfig.elevatorWidth / 2 + 8
+          : elev.x - stageConfig.elevatorWidth / 2 - 8;
 
         if (isCalled) {
           ctx.fillStyle = 'rgba(251, 191, 36, 0.35)';
@@ -1500,8 +1585,8 @@
 
     // 左右エレベーター本体描画
     for (const elev of elevators) {
-      const w = ELEVATOR_WIDTH - 6;
-      const h = ELEVATOR_HEIGHT;
+      const w = stageConfig.elevatorWidth - 6;
+      const h = stageConfig.elevatorHeight;
       const left = elev.x - w / 2;
       const top = elev.y - h;
 
@@ -1527,7 +1612,7 @@
       ctx.strokeRect(left, top, w, h);
 
       ctx.fillStyle = '#1e293b';
-      ctx.fillRect(left + 4, top - 14, w - 8, 13);
+      ctx.fillRect(left + 3, top - 14, w - 6, 13);
       ctx.fillStyle = elev.state === 'DOOR_OPEN' ? '#4ade80' : '#f8fafc';
       ctx.font = 'bold 9px monospace';
       ctx.textAlign = 'center';
@@ -1613,9 +1698,15 @@
   function drawElevatorAimHUD(elev) {
     const panelW = 64;
     const panelH = 148;
-    const rawX = elev.id === 'LEFT' ? elev.x + 68 : elev.x - 68;
-    const panelX = Math.max(BUILDING_LEFT + panelW / 2 + 6, Math.min(BUILDING_RIGHT - panelW / 2 - 6, rawX));
-    const panelY = Math.max(panelH / 2 + 28, Math.min(BASE_Y - panelH / 2 - 8, elev.y - 46));
+    const rawX = elev.id === 'LEFT' ? elev.x + 64 : elev.x - 64;
+    const panelX = Math.max(
+      stageConfig.buildingLeft + panelW / 2 + 6,
+      Math.min(stageConfig.buildingRight - panelW / 2 - 6, rawX)
+    );
+    const panelY = Math.max(
+      panelH / 2 + 28,
+      Math.min(stageConfig.baseY - panelH / 2 - 8, elev.y - 46)
+    );
 
     ctx.save();
     ctx.fillStyle = 'rgba(15, 23, 42, 0.92)';
@@ -1762,14 +1853,14 @@
     const dt = Math.min((timestamp - lastTimestamp) / 1000, 0.1);
     lastTimestamp = timestamp;
 
+    applyStageLayout(false);
     update(dt);
     draw();
 
     requestAnimationFrame(gameLoop);
   }
 
-  initEscalators();
-  buildBackgroundCache();
+  applyStageLayout(true);
   requestAnimationFrame((ts) => {
     lastTimestamp = ts;
     gameLoop(ts);
