@@ -1709,3 +1709,185 @@
     ctx.fillStyle = 'rgba(2, 132, 199, 0.72)';
     ctx.strokeStyle = 'rgba(255, 255, 255, 0.92)';
     ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.arc(stick.knobX, stick.knobY, STICK_KNOB_RADIUS, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.restore();
+  }
+
+  // エレベーター内の行先照準HUD
+  function drawElevatorAimHUD(elev) {
+    const panelW = 64;
+    const panelH = 148;
+    const rawX = elev.id === 'LEFT' ? elev.x + 64 : elev.x - 64;
+    const panelX = Math.max(
+      stageConfig.buildingLeft + panelW / 2 + 6,
+      Math.min(stageConfig.buildingRight - panelW / 2 - 6, rawX)
+    );
+    const panelY = Math.max(
+      panelH / 2 + 28,
+      Math.min(stageConfig.baseY - panelH / 2 - 8, elev.y - 46)
+    );
+
+    ctx.save();
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.92)';
+    ctx.strokeStyle = '#38bdf8';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.roundRect(panelX - panelW / 2, panelY - panelH / 2, panelW, panelH, 10);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.textAlign = 'center';
+    for (let f = NUM_FLOORS; f >= 1; f--) {
+      const rowIdx = NUM_FLOORS - f;
+      const ry = panelY - 52 + rowIdx * 22;
+      const isAimed = player.elevAimFloor === f;
+      const isCurrent = elev.currentFloor === f;
+
+      if (isAimed) {
+        ctx.fillStyle = isCurrent ? '#475569' : '#0284c7';
+        ctx.beginPath();
+        ctx.roundRect(panelX - 25, ry - 9, 50, 18, 4);
+        ctx.fill();
+      }
+
+      ctx.fillStyle = isAimed ? '#ffffff' : isCurrent ? '#38bdf8' : '#cbd5e1';
+      ctx.font = isAimed ? 'bold 15px monospace' : 'bold 13px monospace';
+      ctx.fillText(`${f}F`, panelX, ry + 5);
+    }
+    ctx.textAlign = 'left';
+
+    if (player.elevAimFloor !== elev.currentFloor && elev.state === 'IDLE') {
+      const ratio = Math.min(1, player.elevAimHoldTimer / 1.0);
+      ctx.fillStyle = '#334155';
+      ctx.fillRect(panelX - 25, panelY + 58, 50, 7);
+      ctx.fillStyle = '#38bdf8';
+      ctx.fillRect(panelX - 25, panelY + 58, 50 * ratio, 7);
+    } else if (elev.state === 'IDLE') {
+      const remainRatio = Math.max(0, 1 - elev.closedIdleTimer / 3.0);
+      ctx.fillStyle = '#334155';
+      ctx.fillRect(panelX - 25, panelY + 58, 50, 7);
+      ctx.fillStyle = '#f59e0b';
+      ctx.fillRect(panelX - 25, panelY + 58, 50 * remainRatio, 7);
+    }
+
+    ctx.restore();
+  }
+
+  function drawSmartCountdown() {
+    ctx.save();
+
+    let label = '';
+    let subLabel = 'GET READY';
+    let fillBlue = '#1d4ed8';
+    let progressInStep = 0;
+
+    if (countdownTimer > 2.0) {
+      label = '3';
+      progressInStep = 1 - (countdownTimer - 2.0);
+    } else if (countdownTimer > 1.0) {
+      label = '2';
+      progressInStep = 1 - (countdownTimer - 1.0);
+    } else if (countdownTimer > 0.0) {
+      label = '1';
+      progressInStep = 1 - countdownTimer;
+    } else {
+      label = 'START';
+      subLabel = 'GO!';
+      fillBlue = '#0284c7';
+      progressInStep = Math.min(1, Math.abs(countdownTimer) / 0.55);
+    }
+
+    const slideIn = Math.min(1, progressInStep / 0.22);
+    const slideOut = progressInStep > 0.8 ? (progressInStep - 0.8) / 0.2 : 0;
+    const offsetX = (1 - slideIn) * 32 - slideOut * 32;
+    const alpha = Math.max(0, Math.min(1, slideIn * (1 - slideOut * 0.9)));
+
+    const cx = canvas.width / 2 + offsetX;
+    const cy = canvas.height / 2 - 26;
+
+    ctx.globalAlpha = alpha;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+
+    const lineHalfW = label === 'START' ? 148 : 58;
+    ctx.strokeStyle = '#cbd5e1';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(cx - lineHalfW, cy - 54);
+    ctx.lineTo(cx + lineHalfW, cy - 54);
+    ctx.moveTo(cx - lineHalfW, cy + 54);
+    ctx.lineTo(cx + lineHalfW, cy + 54);
+    ctx.stroke();
+
+    ctx.font = 'italic 800 13px "Segoe UI", sans-serif';
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = '#cbd5e1';
+    ctx.strokeText(subLabel, cx, cy - 68);
+    ctx.fillStyle = '#2563eb';
+    ctx.fillText(subLabel, cx, cy - 68);
+
+    ctx.font = label === 'START'
+      ? 'italic 900 74px "Segoe UI", sans-serif'
+      : 'italic 900 88px "Segoe UI", sans-serif';
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = 6;
+    ctx.strokeStyle = '#e2e8f0';
+    ctx.strokeText(label, cx, cy + 2);
+
+    ctx.lineWidth = 2.5;
+    ctx.strokeStyle = '#94a3b8';
+    ctx.strokeText(label, cx, cy + 2);
+
+    ctx.fillStyle = fillBlue;
+    ctx.fillText(label, cx, cy + 2);
+
+    ctx.restore();
+  }
+
+  function drawCharacter(x, y, fillColor, strokeColor, label, scale = 1) {
+    const w = ENTITY_W * scale;
+    const h = ENTITY_H * scale;
+
+    ctx.fillStyle = 'rgba(28, 25, 23, 0.16)';
+    ctx.fillRect(x - w * 0.45, y - 1, w * 0.9, 3 * scale);
+
+    ctx.fillStyle = fillColor;
+    ctx.strokeStyle = strokeColor;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(x - w / 2, y - h, w, h, 5 * scale);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = '#1c1917';
+    ctx.font = `bold ${Math.round(10 * scale)}px sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.fillText(label, x, y - h - 4 * scale);
+    ctx.textAlign = 'left';
+  }
+
+  // メインループ
+  function gameLoop(timestamp) {
+    const dt = Math.min((timestamp - lastTimestamp) / 1000, 0.1);
+    lastTimestamp = timestamp;
+
+    applyStageLayout(false);
+    update(dt);
+    draw();
+
+    requestAnimationFrame(gameLoop);
+  }
+
+  applyStageLayout(true);
+  requestAnimationFrame((ts) => {
+    lastTimestamp = ts;
+    gameLoop(ts);
+  });
+})();
+</script>
+</body>
+</html>
