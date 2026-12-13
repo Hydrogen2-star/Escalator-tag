@@ -31,7 +31,7 @@
       justify-content: center;
       overflow: hidden;
     }
-    /* 1040:620 の比率を保ちつつ、上下の高さいっぱいに広げて上下余白をなくす */
+    /* デフォルト（PC・横画面）：上下余白ゼロで 1040:620 比率を維持 */
     #canvas-wrap {
       position: relative;
       height: 100dvh;
@@ -41,6 +41,15 @@
       display: flex;
       align-items: center;
       justify-content: center;
+    }
+    /* スマホ縦画面：横幅100vwのまま、縦の長さを比率基準の 2/3 にする */
+    @media (orientation: portrait) {
+      #canvas-wrap {
+        width: 100vw;
+        height: calc(100vw * (620 / 1040) * (2 / 3));
+        max-width: 100vw;
+        max-height: 100dvh;
+      }
     }
     canvas {
       display: block;
@@ -143,9 +152,11 @@
 <div id="game-screen">
   <div id="canvas-wrap">
     <div id="hud-bar">
-      <div class="hud-pill">TIME<span id="time-display">0.00</span>s</div>
-      <div class="hud-pill best">BEST<span id="best-display">0.00</span>s</div>
-      <div class="hud-pill danger">CHASERS<span id="enemy-display">0</span></div>
+      <div class="hud-stats">
+        <div class="hud-pill">TIME<span id="time-display">0.00</span>s</div>
+        <div class="hud-pill best">BEST<span id="best-display">0.00</span>s</div>
+        <div class="hud-pill danger">CHASERS<span id="enemy-display">0</span></div>
+      </div>
     </div>
 
     <canvas id="gameCanvas" width="1040" height="620"></canvas>
@@ -466,6 +477,24 @@
       elev.state = 'IDLE';
       elev.doorTimer = 0;
       elev.closedIdleTimer = 0;
+    },
+
+    exitElevator(elev, dir = null) {
+      const exitDir = dir !== null ? dir : (elev.id === 'LEFT' ? 1 : -1);
+      if (elev.hasPendingOtherFloorCall(elev.currentFloor)) {
+        elev.playerBlockedUntilCallCleared = true;
+      }
+      this.floor = elev.currentFloor;
+      this.y = getFloorY(this.floor);
+      this.x = elev.x + exitDir * 26;
+      this.state = 'WALKING';
+      this.elevObj = null;
+      this.elevAimFloor = this.floor;
+      this.elevAimHoldTimer = 0;
+      this.elevHasMovedAim = false;
+      this.elevDecisionTimer = 0;
+      this.elevConfirmedDest = null;
+      this.elevExitCooldown = 1.2;
     }
   };
 
@@ -484,7 +513,6 @@
       doorOpenRatio: 0,
       closedIdleTimer: 0,
       callQueue: [],
-      // 他階からボタンが押された状態でプレイヤーが降りた際、その呼び出しが処理されるまで再乗車不可にするフラグ
       playerBlockedUntilCallCleared: false,
       speed: 180,
 
@@ -573,7 +601,6 @@
       update(dt) {
         const playerInside = player.state === 'ELEVATOR' && player.elevObj === this;
 
-        // 呼び出しキューや移動がなくなったら、降りたプレイヤーの再乗車制限を解除
         if (this.playerBlockedUntilCallCleared && this.callQueue.length === 0 && this.state !== 'MOVING') {
           this.playerBlockedUntilCallCleared = false;
         }
@@ -601,11 +628,16 @@
             this.doorTimer = 2.2;
             this.closedIdleTimer = 0;
             if (playerInside) {
-              player.elevAimFloor = this.currentFloor;
-              player.elevAimHoldTimer = 0;
-              player.elevHasMovedAim = false;
-              player.elevDecisionTimer = 0;
-              player.elevConfirmedDest = null;
+              // プレイヤーが指定した目的階に到着したら強制的に降りる
+              if (player.elevConfirmedDest === this.currentFloor) {
+                player.exitElevator(this);
+              } else {
+                player.elevAimFloor = this.currentFloor;
+                player.elevAimHoldTimer = 0;
+                player.elevHasMovedAim = false;
+                player.elevDecisionTimer = 0;
+                player.elevConfirmedDest = null;
+              }
             }
           } else {
             this.y += Math.sign(diff) * step;
@@ -632,7 +664,6 @@
           }
         }
 
-        // 扉が閉じたまま（IDLE）同じ階に人が乗っている状態が3.0秒続いたら自動で扉を開く
         if (this.state === 'IDLE' && this.hasOccupant()) {
           this.closedIdleTimer += dt;
           if (this.closedIdleTimer >= 3.0) {
@@ -700,7 +731,6 @@
       if (code === 'KeyW' || code === 'ArrowUp') {
         for (const elev of elevators) {
           if (Math.abs(player.x - elev.x) < 34) {
-            // 他階でボタンが押されており、プレイヤーが再乗車ブロック中なら乗れない（呼び出し側優先）
             const otherCallWaiting = elev.hasPendingOtherFloorCall(player.floor);
             if (elev.playerBlockedUntilCallCleared && otherCallWaiting) {
               return;
@@ -1027,14 +1057,7 @@
       if (elev.state === 'DOOR_OPEN') {
         if (horizInput < -0.35 || horizInput > 0.35) {
           const exitDir = horizInput < -0.35 ? -1 : 1;
-          // どこかの階で呼び出しボタンが押されていれば、その呼び出しが処理されるまで再乗車不可
-          if (elev.hasPendingOtherFloorCall(elev.currentFloor)) {
-            elev.playerBlockedUntilCallCleared = true;
-          }
-          player.state = 'WALKING';
-          player.x = elev.x + exitDir * 26;
-          player.elevObj = null;
-          player.elevExitCooldown = 1.2;
+          player.exitElevator(elev, exitDir);
           return;
         }
       }
@@ -1614,7 +1637,7 @@
     ctx.restore();
   }
 
-  // エレベーター内の行先照準HUD（スマホでもはっきり見える大型パネル）
+  // エレベーター内の行先照準HUD
   function drawElevatorAimHUD(elev) {
     const panelW = 64;
     const panelH = 148;
