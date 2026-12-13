@@ -30,6 +30,7 @@
       align-items: center;
       justify-content: center;
       overflow: hidden;
+      touch-action: none;
     }
     /* デフォルト（PC・横画面）：上下余白ゼロで 1040:620 比率を維持 */
     #canvas-wrap {
@@ -42,11 +43,11 @@
       align-items: center;
       justify-content: center;
     }
-    /* スマホ縦画面：横幅100vwのまま、縦の長さを比率基準の 2/3 にする */
+    /* スマホ縦画面：横幅100vwのまま、縦横比 6:5（高さ = 幅 * 5/6）にする */
     @media (orientation: portrait) {
       #canvas-wrap {
         width: 100vw;
-        height: calc(100vw * (620 / 1040) * (2 / 3));
+        height: calc(100vw * (5 / 6));
         max-width: 100vw;
         max-height: 100dvh;
       }
@@ -176,6 +177,7 @@
 
 <script>
 (() => {
+  const gameScreen = document.getElementById('game-screen');
   const canvas = document.getElementById('gameCanvas');
   const ctx = canvas.getContext('2d');
 
@@ -262,18 +264,15 @@
     keys[e.code] = false;
   });
 
-  // 画面座標 -> キャンバス論理座標変換
-  function clientToCanvasCoords(clientX, clientY) {
+  // 画面全体（余白含む）の座標 -> キャンバス論理座標変換
+  function screenToCanvasCoords(clientX, clientY) {
     const rect = canvas.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) {
       return { x: canvas.width / 2, y: canvas.height / 2 };
     }
     const x = ((clientX - rect.left) / rect.width) * canvas.width;
     const y = ((clientY - rect.top) / rect.height) * canvas.height;
-    return {
-      x: Math.max(0, Math.min(canvas.width, x)),
-      y: Math.max(0, Math.min(canvas.height, y))
-    };
+    return { x, y };
   }
 
   function resetStick() {
@@ -330,12 +329,14 @@
     }
   }
 
-  canvas.addEventListener('pointerdown', (e) => {
+  // オーバーレイ表示中以外の画面全体（余白含む）でスティック操作を受け付ける
+  gameScreen.addEventListener('pointerdown', (e) => {
+    if (!overlay.classList.contains('hidden')) return;
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     if (stick.active) return;
     e.preventDefault();
 
-    const pt = clientToCanvasCoords(e.clientX, e.clientY);
+    const pt = screenToCanvasCoords(e.clientX, e.clientY);
     stick.active = true;
     stick.pointerId = e.pointerId;
     stick.originX = pt.x;
@@ -348,14 +349,14 @@
     stick.vRepeatCooldown = 0;
 
     try {
-      canvas.setPointerCapture(e.pointerId);
+      gameScreen.setPointerCapture(e.pointerId);
     } catch (_) {}
   });
 
-  canvas.addEventListener('pointermove', (e) => {
+  gameScreen.addEventListener('pointermove', (e) => {
     if (!stick.active || e.pointerId !== stick.pointerId) return;
     e.preventDefault();
-    const pt = clientToCanvasCoords(e.clientX, e.clientY);
+    const pt = screenToCanvasCoords(e.clientX, e.clientY);
     updateStickVector(pt);
   });
 
@@ -365,8 +366,8 @@
     resetStick();
   }
 
-  canvas.addEventListener('pointerup', onPointerRelease);
-  canvas.addEventListener('pointercancel', onPointerRelease);
+  gameScreen.addEventListener('pointerup', onPointerRelease);
+  gameScreen.addEventListener('pointercancel', onPointerRelease);
 
   // 床のY座標取得 (floor: 1〜5)
   function getFloorY(floor) {
@@ -628,7 +629,6 @@
             this.doorTimer = 2.2;
             this.closedIdleTimer = 0;
             if (playerInside) {
-              // プレイヤーが指定した目的階に到着したら強制的に降りる
               if (player.elevConfirmedDest === this.currentFloor) {
                 player.exitElevator(this);
               } else {
@@ -698,8 +698,9 @@
 
   function spawnEnemy() {
     enemySpawnCount += 1;
-    const preferEscalator = enemySpawnCount % 4 === 0;
-    const strategy = Math.random() < 0.8 ? 'SIDE_FIRST' : 'FLOOR_FIRST';
+    // 約7割の鬼は1〜2階差の移動でエスカレーターを優先する傾向を持たせる
+    const preferEscalator = Math.random() < 0.7;
+    const strategy = preferEscalator ? 'FLOOR_FIRST' : (Math.random() < 0.65 ? 'SIDE_FIRST' : 'FLOOR_FIRST');
 
     enemies.push({
       x: SPAWN_X + TUNNEL_DX,
@@ -802,7 +803,7 @@
     }
   }
 
-  // 鬼のルート探索
+  // 鬼のルート探索（1〜2階差は7割エスカレーター優先、3〜4階差はエレベーター重視）
   function findBestMoveForEnemy(enemy) {
     if (player.state === 'ESCALATOR' && enemy.floor === player.escObj.toFloor) {
       return { action: 'CHASE', x: player.escObj.endX, exactEscDrop: true };
@@ -811,45 +812,9 @@
     const targetFloor = player.state === 'ESCALATOR' ? player.escObj.toFloor :
                         player.state === 'ELEVATOR' ? player.elevObj.currentFloor : player.floor;
     const targetX = player.x;
-
-    if (enemy.strategy === 'SIDE_FIRST') {
-      let preferredElev = null;
-      if (player.state === 'ELEVATOR' && player.elevObj) {
-        preferredElev = player.elevObj;
-      } else {
-        const distLeft = Math.abs(targetX - ELEVATOR_X_LEFT);
-        const distRight = Math.abs(targetX - ELEVATOR_X_RIGHT);
-        if (Math.min(distLeft, distRight) < 190) {
-          preferredElev = distLeft <= distRight ? elevators[0] : elevators[1];
-        }
-      }
-
-      if (preferredElev) {
-        if (
-          Math.abs(enemy.x - preferredElev.x) < 16 &&
-          enemy.floor !== targetFloor &&
-          enemy.noElevatorFloor !== enemy.floor
-        ) {
-          return {
-            action: 'USE_ELEVATOR',
-            elev: preferredElev,
-            x: preferredElev.x,
-            destFloor: targetFloor
-          };
-        }
-        if (enemy.floor === targetFloor && player.state !== 'ELEVATOR') {
-          return { action: 'CHASE', x: targetX, exactEscDrop: false };
-        }
-        if (enemy.noElevatorFloor !== enemy.floor) {
-          return {
-            action: 'USE_ELEVATOR',
-            elev: preferredElev,
-            x: preferredElev.x,
-            destFloor: targetFloor
-          };
-        }
-      }
-    }
+    const totalFloorDiff = Math.abs(targetFloor - enemy.floor);
+    const isShortFloorHop = totalFloorDiff >= 1 && totalFloorDiff <= 2;
+    const isLongFloorHop = totalFloorDiff >= 3;
 
     if (enemy.floor === targetFloor && player.state !== 'ELEVATOR') {
       return { action: 'CHASE', x: targetX, exactEscDrop: false };
@@ -880,8 +845,15 @@
           const walkTime = Math.abs(esc.startX - curr.x) / ENEMY_SPEED;
           const dist = Math.hypot(esc.endX - esc.startX, esc.endY - esc.startY);
           const rideTime = dist / ESCALATOR_SPEED;
-          const escBonus = enemy.preferEscalator ? 0.45 : 1.0;
-          const nextCost = curr.cost + (walkTime + rideTime) * escBonus;
+
+          let escMult = 1.0;
+          if (isShortFloorHop && enemy.preferEscalator) {
+            escMult = 0.55;
+          } else if (isLongFloorHop) {
+            escMult = 1.35;
+          }
+
+          const nextCost = curr.cost + (walkTime + rideTime) * escMult;
 
           if (visitedCost[esc.toFloor] === undefined || nextCost < visitedCost[esc.toFloor] + 1.5) {
             if (visitedCost[esc.toFloor] === undefined || nextCost < visitedCost[esc.toFloor]) {
@@ -903,18 +875,18 @@
         for (const elev of elevators) {
           const walkToElev = Math.abs(elev.x - curr.x) / ENEMY_SPEED;
           const elevWait = (elev.state === 'DOOR_OPEN' && elev.currentFloor === curr.floor)
-            ? 0.2
-            : (Math.abs(elev.currentFloor - curr.floor) * FLOOR_HEIGHT) / elev.speed + 2.4;
+            ? 0.25
+            : (Math.abs(elev.currentFloor - curr.floor) * FLOOR_HEIGHT) / elev.speed + 2.5;
           const elevTravel = (Math.abs(targetFloor - curr.floor) * FLOOR_HEIGHT) / elev.speed;
-          const elevPenalty = enemy.preferEscalator ? 2.2 : 1.0;
 
-          let sideBias = 1.0;
-          if (enemy.strategy === 'SIDE_FIRST') {
-            const playerNearThisSide = Math.abs(targetX - elev.x) < 260;
-            sideBias = playerNearThisSide ? 0.6 : 1.8;
+          let elevMult = 1.0;
+          if (isShortFloorHop && enemy.preferEscalator) {
+            elevMult = 1.65;
+          } else if (isLongFloorHop) {
+            elevMult = 0.65;
           }
 
-          const elevTotalCost = curr.cost + (walkToElev + elevWait + elevTravel) * elevPenalty * sideBias;
+          const elevTotalCost = curr.cost + (walkToElev + elevWait + elevTravel) * elevMult;
 
           if (elevTotalCost < minTotalCost) {
             minTotalCost = elevTotalCost;
