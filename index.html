@@ -407,7 +407,6 @@
     keys[e.code] = false;
   });
 
-  // 画面全体（余白含む）の座標 -> キャンバス論理座標変換
   function screenToCanvasCoords(clientX, clientY) {
     const rect = canvas.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) {
@@ -419,13 +418,6 @@
   }
 
   function resetStick() {
-    if (stick.pointerId !== null) {
-      try {
-        if (gameScreen.hasPointerCapture && gameScreen.hasPointerCapture(stick.pointerId)) {
-          gameScreen.releasePointerCapture(stick.pointerId);
-        }
-      } catch (_) {}
-    }
     stick.active = false;
     stick.pointerId = null;
     stick.nx = 0;
@@ -481,11 +473,10 @@
     }
   }
 
-  // オーバーレイ表示中以外の画面全体（余白含む）でスティック操作を受け付ける
+  // 指を押したときだけスティックを開始し、指を離したら即座に消す
   gameScreen.addEventListener('pointerdown', (e) => {
     if (!overlay.classList.contains('hidden')) return;
     if (e.pointerType === 'mouse' && e.button !== 0) return;
-    if (stick.active) return;
     e.preventDefault();
 
     const pt = screenToCanvasCoords(e.clientX, e.clientY);
@@ -499,10 +490,6 @@
     stick.ny = 0;
     stick.vLatched = 'NONE';
     stick.vRepeatCooldown = 0;
-
-    try {
-      gameScreen.setPointerCapture(e.pointerId);
-    } catch (_) {}
   });
 
   window.addEventListener('pointermove', (e) => {
@@ -513,23 +500,17 @@
     updateStickVector(pt);
   }, { passive: false });
 
-  function onPointerRelease(e) {
-    if (!stick.active) return;
-    if (stick.pointerId !== null && e && e.pointerId !== undefined && e.pointerId !== stick.pointerId) {
-      return;
+  function clearStickOnRelease() {
+    if (stick.active) {
+      resetStick();
     }
-    if (e && e.cancelable) {
-      e.preventDefault();
-    }
-    resetStick();
   }
 
-  window.addEventListener('pointerup', onPointerRelease, { passive: false });
-  window.addEventListener('pointercancel', onPointerRelease, { passive: false });
-  window.addEventListener('blur', () => resetStick());
-  document.addEventListener('visibilitychange', () => {
-    if (document.hidden) resetStick();
-  });
+  window.addEventListener('pointerup', clearStickOnRelease, { passive: false });
+  window.addEventListener('pointercancel', clearStickOnRelease, { passive: false });
+  window.addEventListener('touchend', clearStickOnRelease, { passive: true });
+  window.addEventListener('touchcancel', clearStickOnRelease, { passive: true });
+  window.addEventListener('blur', clearStickOnRelease);
 
   // プレイヤー
   const player = {
@@ -602,7 +583,6 @@
 
   let enemies = [];
 
-  // エレベーター生成ファクトリ
   function createElevator(id, x) {
     return {
       id,
@@ -793,7 +773,6 @@
           this.doorOpenRatio = Math.max(targetRatio, this.doorOpenRatio - animSpeed * dt);
         }
 
-        // 乗車中のプレイヤーの足元を常にエレベーターの床（this.y）にピタッと固定
         if (playerInside && player.state === 'ELEVATOR') {
           player.x = this.x;
           player.y = this.y;
@@ -950,7 +929,6 @@
     }
   }
 
-  // 鬼のルート探索（1〜2階差は7割エスカレーター優先、3〜4階差はエレベーター重視）
   function findBestMoveForEnemy(enemy) {
     if (player.state === 'ESCALATOR' && enemy.floor === player.escObj.toFloor) {
       return { action: 'CHASE', x: player.escObj.endX, exactEscDrop: true };
@@ -1180,7 +1158,6 @@
 
     } else if (player.state === 'ELEVATOR' && player.elevObj) {
       const elev = player.elevObj;
-      // 常にエレベーター床（elev.y）に足を接したまま追従させる
       player.x = elev.x;
       player.y = elev.y;
 
@@ -1197,715 +1174,4 @@
 
         if (player.elevAimFloor !== elev.currentFloor && player.elevConfirmedDest === null) {
           player.elevAimHoldTimer += dt;
-          if (player.elevAimHoldTimer >= 1.0) {
-            player.elevConfirmedDest = player.elevAimFloor;
-            elev.selectDestination(player.elevAimFloor);
-            return;
-          }
-        }
-      }
-    }
-  }
-
-  function updateEnemy(enemy, dt) {
-    if (enemy.state === 'ENTERING') {
-      const startX = stageConfig.spawnX + stageConfig.tunnelDx;
-      const startY = getFloorY(1) + stageConfig.tunnelDy;
-      const endX = stageConfig.spawnX;
-      const endY = getFloorY(1);
-
-      enemy.enterProgress += dt * 0.9;
-      const p = Math.min(1, enemy.enterProgress);
-      enemy.x = startX + (endX - startX) * p;
-      enemy.y = startY + (endY - startY) * p;
-
-      if (p >= 1) {
-        enemy.x = endX;
-        enemy.y = endY;
-        enemy.state = 'WALKING';
-      }
-      return;
-    }
-
-    if (enemy.state === 'WALKING') {
-      enemy.aiTimer -= dt;
-      if (enemy.aiTimer <= 0 || !enemy.targetGoal) {
-        enemy.aiTimer = 0.16;
-        enemy.targetGoal = findBestMoveForEnemy(enemy);
-      }
-
-      const goal = enemy.targetGoal;
-      const diffX = goal.x - enemy.x;
-      const threshold = goal.exactEscDrop ? 1.5 : 6;
-
-      if (Math.abs(diffX) > threshold) {
-        const step = Math.min(Math.abs(diffX), ENEMY_SPEED * dt);
-        enemy.x += Math.sign(diffX) * step;
-        enemy.x = Math.max(
-          stageConfig.buildingLeft + 15,
-          Math.min(stageConfig.buildingRight - 15, enemy.x)
-        );
-      } else {
-        if (goal.exactEscDrop) {
-          enemy.x = goal.x;
-        }
-        if (goal.action === 'USE_ESCALATOR' && goal.esc.fromFloor === enemy.floor) {
-          enemy.state = 'ESCALATOR';
-          enemy.escObj = goal.esc;
-          enemy.escProgress = 0;
-          enemy.x = goal.esc.startX;
-          enemy.y = goal.esc.startY;
-          enemy.noElevatorFloor = null;
-        } else if (
-          goal.action === 'USE_ELEVATOR' &&
-          goal.elev &&
-          enemy.noElevatorFloor !== enemy.floor
-        ) {
-          const elev = goal.elev;
-          if (elev.state === 'DOOR_OPEN' && elev.currentFloor === enemy.floor) {
-            enemy.state = 'ELEVATOR';
-            enemy.elevObj = elev;
-            enemy.x = elev.x;
-            enemy.elevTargetFloor = goal.destFloor;
-            elev.selectDestination(goal.destFloor);
-          } else {
-            elev.requestFloor(enemy.floor);
-          }
-        }
-      }
-      enemy.y = getFloorY(enemy.floor);
-
-    } else if (enemy.state === 'ESCALATOR') {
-      const esc = enemy.escObj;
-      const dist = Math.hypot(esc.endX - esc.startX, esc.endY - esc.startY);
-      enemy.escProgress += (ESCALATOR_SPEED * dt) / dist;
-
-      if (enemy.escProgress >= 1) {
-        enemy.x = esc.endX;
-        enemy.y = esc.endY;
-        enemy.floor = esc.toFloor;
-        enemy.state = 'WALKING';
-        enemy.escObj = null;
-        enemy.targetGoal = null;
-        enemy.noElevatorFloor = null;
-      } else {
-        enemy.x = esc.startX + (esc.endX - esc.startX) * enemy.escProgress;
-        enemy.y = esc.startY + (esc.endY - esc.startY) * enemy.escProgress;
-      }
-
-    } else if (enemy.state === 'ELEVATOR' && enemy.elevObj) {
-      const elev = enemy.elevObj;
-      enemy.x = elev.x;
-      enemy.y = elev.y;
-      enemy.floor = elev.currentFloor;
-
-      if (elev.state === 'DOOR_OPEN' && elev.currentFloor === enemy.elevTargetFloor) {
-        enemy.state = 'WALKING';
-        enemy.x = elev.id === 'LEFT' ? elev.x + 24 : elev.x - 24;
-        enemy.elevObj = null;
-        enemy.targetGoal = null;
-        enemy.elevTargetFloor = null;
-        enemy.noElevatorFloor = enemy.floor;
-      } else if (elev.state !== 'MOVING' && elev.targetFloor !== enemy.elevTargetFloor) {
-        elev.selectDestination(enemy.elevTargetFloor);
-      }
-    }
-  }
-
-  function triggerGameOver() {
-    resetStick();
-    gameState = 'GAMEOVER';
-    timeDisplay.textContent = survivalTime.toFixed(2);
-    if (survivalTime > bestTime) {
-      bestTime = survivalTime;
-      localStorage.setItem('mall_escape_best', bestTime.toFixed(2));
-      bestDisplay.textContent = bestTime.toFixed(2);
-    }
-    overlayTitle.textContent = 'CAUGHT!';
-    overlayDesc.textContent = '鬼に捕まってしまった…！次のルートを読み切ろう。';
-    finalScore.textContent = `生存タイム: ${survivalTime.toFixed(2)} 秒`;
-    finalScore.classList.remove('hidden');
-    startBtn.textContent = 'RETRY';
-    overlay.classList.remove('hidden');
-  }
-
-  function startGame() {
-    resetStick();
-    applyStageLayout(true);
-    elevators.forEach((e) => e.reset());
-    player.reset();
-    enemies = [];
-    enemySpawnCount = 0;
-    survivalTime = 0;
-    uiUpdateAccum = 0;
-    spawnTimer = 0;
-    nextSpawnInterval = 9.0;
-    timeDisplay.textContent = '0.00';
-    enemyDisplay.textContent = '0';
-
-    overlay.classList.add('hidden');
-    countdownTimer = 3.0;
-    gameState = 'COUNTDOWN';
-    lastTimestamp = performance.now();
-  }
-
-  startBtn.addEventListener('click', startGame);
-
-  // エスカレーター描画（上り：フレッシュミント、下り：フレッシュコーラル）
-  function drawEscalatorUnit(esc) {
-    const isUp = esc.type === 'UP';
-    const dx = esc.endX - esc.startX;
-    const dy = esc.endY - esc.startY;
-    const len = Math.hypot(dx, dy);
-    const ux = dx / len;
-    const uy = dy / len;
-
-    let nx = -uy;
-    let ny = ux;
-    if (ny > 0) {
-      nx = -nx;
-      ny = -ny;
-    }
-
-    const skirtThick = 6;
-    const glassHeight = 16;
-    const handrailColor = isUp ? '#0d9488' : '#ea580c';
-    const handrailHighlight = isUp ? '#99f6e4' : '#fed7aa';
-
-    ctx.fillStyle = '#94a3b8';
-    ctx.strokeStyle = '#334155';
-    ctx.lineWidth = 1.4;
-    ctx.beginPath();
-    ctx.moveTo(esc.startX, esc.startY);
-    ctx.lineTo(esc.endX, esc.endY);
-    ctx.lineTo(esc.endX + nx * skirtThick, esc.endY + ny * skirtThick);
-    ctx.lineTo(esc.startX + nx * skirtThick, esc.startY + ny * skirtThick);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-
-    ctx.fillStyle = isUp ? 'rgba(204, 251, 241, 0.42)' : 'rgba(255, 237, 213, 0.42)';
-    ctx.beginPath();
-    ctx.moveTo(esc.startX + nx * skirtThick, esc.startY + ny * skirtThick);
-    ctx.lineTo(esc.endX + nx * skirtThick, esc.endY + ny * skirtThick);
-    ctx.lineTo(esc.endX + nx * glassHeight, esc.endY + ny * glassHeight);
-    ctx.lineTo(esc.startX + nx * glassHeight, esc.startY + ny * glassHeight);
-    ctx.closePath();
-    ctx.fill();
-
-    const stepSpacing = 12;
-    const phase = ((beltOffset % stepSpacing) + stepSpacing) % stepSpacing;
-    const numSteps = Math.floor(len / stepSpacing);
-    const tipOffsetX = dx >= 0 ? 4.2 : -4.2;
-
-    ctx.fillStyle = '#cbd5e1';
-    ctx.strokeStyle = '#334155';
-    ctx.lineWidth = 1.2;
-    ctx.beginPath();
-
-    const yellowSteps = [];
-    for (let i = 0; i <= numSteps; i++) {
-      const distAlong = i * stepSpacing + phase;
-      if (distAlong < 4 || distAlong > len - 4) continue;
-      const sx = esc.startX + ux * distAlong;
-      const sy = esc.startY + uy * distAlong;
-      ctx.rect(sx - 4.5, sy - 4, 9, 4);
-      yellowSteps.push([sx + tipOffsetX, sy - 3.6, sx + tipOffsetX, sy - 0.4]);
-    }
-    ctx.fill();
-    ctx.stroke();
-
-    if (yellowSteps.length > 0) {
-      ctx.strokeStyle = '#facc15';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      for (let i = 0; i < yellowSteps.length; i++) {
-        const seg = yellowSteps[i];
-        ctx.moveTo(seg[0], seg[1]);
-        ctx.lineTo(seg[2], seg[3]);
-      }
-      ctx.stroke();
-    }
-
-    const sTopX = esc.startX + nx * glassHeight;
-    const sTopY = esc.startY + ny * glassHeight;
-    const eTopX = esc.endX + nx * glassHeight;
-    const eTopY = esc.endY + ny * glassHeight;
-
-    const sFootX = esc.startX - ux * 7;
-    const sFootY = esc.startY - 3;
-    const sElbowX = sFootX + nx * glassHeight * 0.85;
-    const sElbowY = sFootY + ny * glassHeight * 0.85;
-
-    const eFootX = esc.endX + ux * 7;
-    const eFootY = esc.endY - 3;
-    const eElbowX = eFootX + nx * glassHeight * 0.85;
-    const eElbowY = eFootY + ny * glassHeight * 0.85;
-
-    ctx.strokeStyle = handrailColor;
-    ctx.lineWidth = 3.8;
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-    ctx.beginPath();
-    ctx.moveTo(sFootX, sFootY);
-    ctx.quadraticCurveTo(sElbowX, sElbowY, sTopX, sTopY);
-    ctx.lineTo(eTopX, eTopY);
-    ctx.quadraticCurveTo(eElbowX, eElbowY, eFootX, eFootY);
-    ctx.stroke();
-
-    ctx.strokeStyle = handrailHighlight;
-    ctx.lineWidth = 1.1;
-    ctx.beginPath();
-    ctx.moveTo(sTopX, sTopY);
-    ctx.lineTo(eTopX, eTopY);
-    ctx.stroke();
-
-    ctx.fillStyle = '#334155';
-    ctx.fillRect(sFootX - 3, esc.startY - 5, 6, 5);
-    ctx.fillRect(eFootX - 3, esc.endY - 5, 6, 5);
-
-    const badgeY = isUp ? esc.startY - 31 : esc.startY - 18;
-    ctx.fillStyle = handrailColor;
-    ctx.font = 'bold 10px sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillText(isUp ? '▲UP' : '▼DN', esc.startX, badgeY);
-    ctx.textAlign = 'left';
-  }
-
-  // 1Fゲート：直方体通路を描画
-  function drawSpawnGateCuboid() {
-    const f1Y = getFloorY(1);
-    const frontLeft = stageConfig.spawnX - stageConfig.gateW / 2;
-    const frontRight = stageConfig.spawnX + stageConfig.gateW / 2;
-    const frontTop = f1Y - stageConfig.gateH;
-    const frontBottom = f1Y;
-
-    const backLeft = frontLeft + stageConfig.tunnelDx;
-    const backRight = frontRight + stageConfig.tunnelDx;
-    const backTop = frontTop + stageConfig.tunnelDy;
-    const backBottom = frontBottom + stageConfig.tunnelDy;
-
-    ctx.fillStyle = 'rgba(100, 116, 139, 0.22)';
-    ctx.beginPath();
-    ctx.moveTo(frontLeft, frontTop);
-    ctx.lineTo(frontRight, frontTop);
-    ctx.lineTo(backRight, backTop);
-    ctx.lineTo(backLeft, backTop);
-    ctx.closePath();
-    ctx.fill();
-
-    ctx.fillStyle = 'rgba(71, 85, 105, 0.28)';
-    ctx.beginPath();
-    ctx.moveTo(frontLeft, frontTop);
-    ctx.lineTo(backLeft, backTop);
-    ctx.lineTo(backLeft, backBottom);
-    ctx.lineTo(frontLeft, frontBottom);
-    ctx.closePath();
-    ctx.fill();
-
-    ctx.fillStyle = 'rgba(51, 65, 85, 0.24)';
-    ctx.beginPath();
-    ctx.moveTo(frontLeft, frontBottom);
-    ctx.lineTo(frontRight, frontBottom);
-    ctx.lineTo(backRight, backBottom);
-    ctx.lineTo(backLeft, backBottom);
-    ctx.closePath();
-    ctx.fill();
-
-    ctx.fillStyle = 'rgba(30, 41, 59, 0.26)';
-    ctx.fillRect(backLeft, backTop, stageConfig.gateW, stageConfig.gateH);
-
-    ctx.strokeStyle = 'rgba(71, 85, 105, 0.55)';
-    ctx.lineWidth = 1.3;
-    ctx.beginPath();
-    ctx.rect(backLeft, backTop, stageConfig.gateW, stageConfig.gateH);
-    ctx.moveTo(frontLeft, frontTop);
-    ctx.lineTo(backLeft, backTop);
-    ctx.moveTo(frontRight, frontTop);
-    ctx.lineTo(backRight, backTop);
-    ctx.moveTo(frontLeft, frontBottom);
-    ctx.lineTo(backLeft, frontBottom);
-    ctx.moveTo(frontRight, frontBottom);
-    ctx.lineTo(backRight, backBottom);
-    ctx.stroke();
-
-    ctx.strokeStyle = '#ea580c';
-    ctx.lineWidth = 2.5;
-    ctx.strokeRect(frontLeft, frontTop, stageConfig.gateW, stageConfig.gateH);
-
-    ctx.fillStyle = '#c2410c';
-    ctx.font = 'bold 10px sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillText('GATE', stageConfig.spawnX, frontTop - 6);
-    ctx.textAlign = 'left';
-  }
-
-  // 描画処理
-  function draw() {
-    ctx.drawImage(bgCache, 0, 0);
-
-    // 左右エレベーターシャフト
-    for (const elev of elevators) {
-      const sx = elev.x - stageConfig.elevatorWidth / 2;
-      const sy = Math.max(0, getFloorY(NUM_FLOORS) - 78);
-      const sh = stageConfig.baseY - sy;
-
-      ctx.fillStyle = 'rgba(203, 213, 225, 0.35)';
-      ctx.fillRect(sx, sy, stageConfig.elevatorWidth, sh);
-
-      ctx.strokeStyle = '#64748b';
-      ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      ctx.moveTo(elev.x - 5, sy);
-      ctx.lineTo(elev.x - 5, elev.y - stageConfig.elevatorHeight);
-      ctx.moveTo(elev.x + 5, sy);
-      ctx.lineTo(elev.x + 5, elev.y - stageConfig.elevatorHeight);
-      ctx.stroke();
-
-      ctx.strokeStyle = '#475569';
-      ctx.lineWidth = 2;
-      ctx.strokeRect(sx, sy, stageConfig.elevatorWidth, sh);
-    }
-
-    // 各階の床と階層ラベル・呼び出しランプ
-    ctx.textAlign = 'center';
-    for (let f = 1; f <= NUM_FLOORS; f++) {
-      const y = getFloorY(f);
-
-      ctx.fillStyle = '#dfd3c3';
-      ctx.fillRect(
-        stageConfig.buildingLeft,
-        y,
-        stageConfig.buildingRight - stageConfig.buildingLeft,
-        7
-      );
-      ctx.strokeStyle = '#9c8870';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.moveTo(stageConfig.buildingLeft, y);
-      ctx.lineTo(stageConfig.buildingRight, y);
-      ctx.stroke();
-
-      ctx.fillStyle = 'rgba(120, 90, 55, 0.18)';
-      ctx.font = stageConfig.isPortrait ? '800 26px sans-serif' : '800 32px sans-serif';
-      ctx.fillText(`${f}F`, stageConfig.centerX, y - 16);
-
-      for (const elev of elevators) {
-        const isCalled = elev.callQueue.some((item) => item.floor === f) || (elev.state === 'MOVING' && elev.targetFloor === f);
-        const lampX = elev.id === 'LEFT'
-          ? elev.x + stageConfig.elevatorWidth / 2 + 8
-          : elev.x - stageConfig.elevatorWidth / 2 - 8;
-
-        if (isCalled) {
-          ctx.fillStyle = 'rgba(251, 191, 36, 0.35)';
-          ctx.beginPath();
-          ctx.arc(lampX, y - 34, 9.5, 0, Math.PI * 2);
-          ctx.fill();
-        }
-
-        ctx.fillStyle = isCalled ? '#fbbf24' : '#94a3b8';
-        ctx.beginPath();
-        ctx.arc(lampX, y - 34, 5.5, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.strokeStyle = '#475569';
-        ctx.lineWidth = 1;
-        ctx.stroke();
-      }
-    }
-    ctx.textAlign = 'left';
-
-    // 1F直方体ゲート
-    drawSpawnGateCuboid();
-
-    // 立体エスカレーター描画
-    for (const esc of escalators) {
-      drawEscalatorUnit(esc);
-    }
-
-    // 左右エレベーター本体描画
-    for (const elev of elevators) {
-      const w = stageConfig.elevatorWidth - 6;
-      const h = stageConfig.elevatorHeight;
-      const left = elev.x - w / 2;
-      const top = elev.y - h;
-
-      ctx.fillStyle = elev.state === 'DOOR_OPEN'
-        ? 'rgba(241, 245, 249, 0.92)'
-        : 'rgba(203, 213, 225, 0.8)';
-      ctx.fillRect(left, top, w, h);
-
-      const halfDoorW = (w / 2) * (1 - elev.doorOpenRatio * 0.85);
-      ctx.fillStyle = '#94a3b8';
-      ctx.fillRect(left, top + 6, halfDoorW, h - 8);
-      ctx.fillRect(left + w - halfDoorW, top + 6, halfDoorW, h - 8);
-
-      ctx.strokeStyle = '#475569';
-      ctx.lineWidth = 1.2;
-      ctx.beginPath();
-      ctx.moveTo(elev.x, top + 6);
-      ctx.lineTo(elev.x, top + h - 2);
-      ctx.stroke();
-
-      ctx.strokeStyle = '#334155';
-      ctx.lineWidth = 2.5;
-      ctx.strokeRect(left, top, w, h);
-
-      ctx.fillStyle = '#1e293b';
-      ctx.fillRect(left + 3, top - 14, w - 6, 13);
-      ctx.fillStyle = elev.state === 'DOOR_OPEN' ? '#4ade80' : '#f8fafc';
-      ctx.font = 'bold 9px monospace';
-      ctx.textAlign = 'center';
-      const statusText = elev.state === 'DOOR_OPEN'
-        ? `${elev.currentFloor}F OPEN`
-        : elev.state === 'MOVING'
-          ? `→${elev.targetFloor}F`
-          : `${elev.currentFloor}F`;
-      ctx.fillText(statusText, elev.x, top - 4);
-      ctx.textAlign = 'left';
-
-      if (player.state === 'ELEVATOR' && player.elevObj === elev && elev.state !== 'MOVING') {
-        drawElevatorAimHUD(elev);
-      }
-    }
-
-    // プレイヤー描画（エレベーター乗車中は elev.y に厳密一致）
-    const py = (player.state === 'ELEVATOR' && player.elevObj) ? player.elevObj.y : player.y;
-    const px = (player.state === 'ELEVATOR' && player.elevObj) ? player.elevObj.x : player.x;
-    drawCharacter(px, py, '#0284c7', '#0369a1', 'YOU', 1);
-
-    // 敵描画
-    for (const enemy of enemies) {
-      const label = enemy.preferEscalator ? '鬼★' : '鬼';
-      if (enemy.state === 'ENTERING') {
-        const p = Math.min(1, enemy.enterProgress);
-        const alpha = 0.35 + p * 0.65;
-        const scale = 0.82 + p * 0.18;
-        ctx.save();
-        ctx.globalAlpha = alpha;
-        drawCharacter(enemy.x, enemy.y, '#e11d48', '#881337', label, scale);
-        ctx.restore();
-      } else {
-        const isRidingEsc = enemy.state === 'ESCALATOR';
-        ctx.save();
-        if (isRidingEsc) ctx.globalAlpha = 0.6;
-        drawCharacter(enemy.x, enemy.y, '#e11d48', '#881337', label, 1);
-        ctx.restore();
-      }
-    }
-
-    // カウントダウン演出
-    if (gameState === 'COUNTDOWN') {
-      drawSmartCountdown();
-    }
-
-    // フローティング丸スティック描画（指を押している間だけ表示）
-    if (stick.active && overlay.classList.contains('hidden')) {
-      drawFloatingStick();
-    }
-  }
-
-  // フローティング丸ボタン＆周囲の薄い可動範囲を描画
-  function drawFloatingStick() {
-    ctx.save();
-
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.14)';
-    ctx.strokeStyle = 'rgba(51, 65, 85, 0.42)';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.arc(stick.originX, stick.originY, STICK_MAX_RADIUS, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-
-    ctx.strokeStyle = 'rgba(100, 116, 139, 0.28)';
-    ctx.lineWidth = 1;
-    ctx.setLineDash([4, 4]);
-    ctx.beginPath();
-    ctx.arc(stick.originX, stick.originY, STICK_DEADZONE, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.setLineDash([]);
-
-    ctx.fillStyle = 'rgba(2, 132, 199, 0.72)';
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.92)';
-    ctx.lineWidth = 2.5;
-    ctx.beginPath();
-    ctx.arc(stick.knobX, stick.knobY, STICK_KNOB_RADIUS, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-
-    ctx.restore();
-  }
-
-  // エレベーター内の行先照準HUD
-  function drawElevatorAimHUD(elev) {
-    const panelW = 64;
-    const panelH = 148;
-    const rawX = elev.id === 'LEFT' ? elev.x + 64 : elev.x - 64;
-    const panelX = Math.max(
-      stageConfig.buildingLeft + panelW / 2 + 6,
-      Math.min(stageConfig.buildingRight - panelW / 2 - 6, rawX)
-    );
-    const panelY = Math.max(
-      panelH / 2 + 28,
-      Math.min(stageConfig.baseY - panelH / 2 - 8, elev.y - 46)
-    );
-
-    ctx.save();
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.92)';
-    ctx.strokeStyle = '#38bdf8';
-    ctx.lineWidth = 2.5;
-    ctx.beginPath();
-    ctx.roundRect(panelX - panelW / 2, panelY - panelH / 2, panelW, panelH, 10);
-    ctx.fill();
-    ctx.stroke();
-
-    ctx.textAlign = 'center';
-    for (let f = NUM_FLOORS; f >= 1; f--) {
-      const rowIdx = NUM_FLOORS - f;
-      const ry = panelY - 52 + rowIdx * 22;
-      const isAimed = player.elevAimFloor === f;
-      const isCurrent = elev.currentFloor === f;
-
-      if (isAimed) {
-        ctx.fillStyle = isCurrent ? '#475569' : '#0284c7';
-        ctx.beginPath();
-        ctx.roundRect(panelX - 25, ry - 9, 50, 18, 4);
-        ctx.fill();
-      }
-
-      ctx.fillStyle = isAimed ? '#ffffff' : isCurrent ? '#38bdf8' : '#cbd5e1';
-      ctx.font = isAimed ? 'bold 15px monospace' : 'bold 13px monospace';
-      ctx.fillText(`${f}F`, panelX, ry + 5);
-    }
-    ctx.textAlign = 'left';
-
-    if (player.elevAimFloor !== elev.currentFloor && elev.state === 'IDLE') {
-      const ratio = Math.min(1, player.elevAimHoldTimer / 1.0);
-      ctx.fillStyle = '#334155';
-      ctx.fillRect(panelX - 25, panelY + 58, 50, 7);
-      ctx.fillStyle = '#38bdf8';
-      ctx.fillRect(panelX - 25, panelY + 58, 50 * ratio, 7);
-    } else if (elev.state === 'IDLE') {
-      const remainRatio = Math.max(0, 1 - elev.closedIdleTimer / 3.0);
-      ctx.fillStyle = '#334155';
-      ctx.fillRect(panelX - 25, panelY + 58, 50, 7);
-      ctx.fillStyle = '#f59e0b';
-      ctx.fillRect(panelX - 25, panelY + 58, 50 * remainRatio, 7);
-    }
-
-    ctx.restore();
-  }
-
-  function drawSmartCountdown() {
-    ctx.save();
-
-    let label = '';
-    let subLabel = 'GET READY';
-    let fillBlue = '#1d4ed8';
-    let progressInStep = 0;
-
-    if (countdownTimer > 2.0) {
-      label = '3';
-      progressInStep = 1 - (countdownTimer - 2.0);
-    } else if (countdownTimer > 1.0) {
-      label = '2';
-      progressInStep = 1 - (countdownTimer - 1.0);
-    } else if (countdownTimer > 0.0) {
-      label = '1';
-      progressInStep = 1 - countdownTimer;
-    } else {
-      label = 'START';
-      subLabel = 'GO!';
-      fillBlue = '#0284c7';
-      progressInStep = Math.min(1, Math.abs(countdownTimer) / 0.55);
-    }
-
-    const slideIn = Math.min(1, progressInStep / 0.22);
-    const slideOut = progressInStep > 0.8 ? (progressInStep - 0.8) / 0.2 : 0;
-    const offsetX = (1 - slideIn) * 32 - slideOut * 32;
-    const alpha = Math.max(0, Math.min(1, slideIn * (1 - slideOut * 0.9)));
-
-    const cx = canvas.width / 2 + offsetX;
-    const cy = canvas.height / 2 - 26;
-
-    ctx.globalAlpha = alpha;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-
-    const lineHalfW = label === 'START' ? 148 : 58;
-    ctx.strokeStyle = '#cbd5e1';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(cx - lineHalfW, cy - 54);
-    ctx.lineTo(cx + lineHalfW, cy - 54);
-    ctx.moveTo(cx - lineHalfW, cy + 54);
-    ctx.lineTo(cx + lineHalfW, cy + 54);
-    ctx.stroke();
-
-    ctx.font = 'italic 800 13px "Segoe UI", sans-serif';
-    ctx.lineWidth = 3;
-    ctx.strokeStyle = '#cbd5e1';
-    ctx.strokeText(subLabel, cx, cy - 68);
-    ctx.fillStyle = '#2563eb';
-    ctx.fillText(subLabel, cx, cy - 68);
-
-    ctx.font = label === 'START'
-      ? 'italic 900 74px "Segoe UI", sans-serif'
-      : 'italic 900 88px "Segoe UI", sans-serif';
-    ctx.lineJoin = 'round';
-    ctx.lineWidth = 6;
-    ctx.strokeStyle = '#e2e8f0';
-    ctx.strokeText(label, cx, cy + 2);
-
-    ctx.lineWidth = 2.5;
-    ctx.strokeStyle = '#94a3b8';
-    ctx.strokeText(label, cx, cy + 2);
-
-    ctx.fillStyle = fillBlue;
-    ctx.fillText(label, cx, cy + 2);
-
-    ctx.restore();
-  }
-
-  function drawCharacter(x, y, fillColor, strokeColor, label, scale = 1) {
-    const w = ENTITY_W * scale;
-    const h = ENTITY_H * scale;
-
-    ctx.fillStyle = 'rgba(28, 25, 23, 0.16)';
-    ctx.fillRect(x - w * 0.45, y - 1, w * 0.9, 3 * scale);
-
-    ctx.fillStyle = fillColor;
-    ctx.strokeStyle = strokeColor;
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.roundRect(x - w / 2, y - h, w, h, 5 * scale);
-    ctx.fill();
-    ctx.stroke();
-
-    ctx.fillStyle = '#1c1917';
-    ctx.font = `bold ${Math.round(10 * scale)}px sans-serif`;
-    ctx.textAlign = 'center';
-    ctx.fillText(label, x, y - h - 4 * scale);
-    ctx.textAlign = 'left';
-  }
-
-  // メインループ
-  function gameLoop(timestamp) {
-    const dt = Math.min((timestamp - lastTimestamp) / 1000, 0.1);
-    lastTimestamp = timestamp;
-
-    applyStageLayout(false);
-    update(dt);
-    draw();
-
-    requestAnimationFrame(gameLoop);
-  }
-
-  applyStageLayout(true);
-  requestAnimationFrame((ts) => {
-    lastTimestamp = ts;
-    gameLoop(ts);
-  });
-})();
-</script>
-</body>
-</html>
+          if (player.elevAimHold
