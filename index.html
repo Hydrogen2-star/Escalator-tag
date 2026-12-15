@@ -420,6 +420,10 @@
   function resetStick() {
     stick.active = false;
     stick.pointerId = null;
+    stick.originX = 0;
+    stick.originY = 0;
+    stick.knobX = 0;
+    stick.knobY = 0;
     stick.nx = 0;
     stick.ny = 0;
     stick.vLatched = 'NONE';
@@ -473,13 +477,11 @@
     }
   }
 
-  gameScreen.addEventListener('pointerdown', (e) => {
+  function startStickAt(clientX, clientY, pointerId = null) {
     if (!overlay.classList.contains('hidden')) return;
-    if (e.pointerType === 'mouse' && e.button !== 0) return;
-
-    const pt = screenToCanvasCoords(e.clientX, e.clientY);
+    const pt = screenToCanvasCoords(clientX, clientY);
     stick.active = true;
-    stick.pointerId = e.pointerId;
+    stick.pointerId = pointerId;
     stick.originX = pt.x;
     stick.originY = pt.y;
     stick.knobX = pt.x;
@@ -488,6 +490,11 @@
     stick.ny = 0;
     stick.vLatched = 'NONE';
     stick.vRepeatCooldown = 0;
+  }
+
+  gameScreen.addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    startStickAt(e.clientX, e.clientY, e.pointerId);
   });
 
   window.addEventListener('pointermove', (e) => {
@@ -496,26 +503,25 @@
     updateStickVector(pt);
   });
 
-  // 指を離したときは無条件でスティックを消す
-  window.addEventListener('pointerup', () => {
-    resetStick();
-  });
-  window.addEventListener('pointercancel', () => {
-    resetStick();
-  });
-  window.addEventListener('touchend', (e) => {
-    if (!e.touches || e.touches.length === 0) {
+  // 指を離したときは無条件で即座にリセット（重複登録・漏れ防止）
+  const releaseHandlers = [
+    [window, 'pointerup'],
+    [window, 'pointercancel'],
+    [document, 'pointerup'],
+    [document, 'pointercancel'],
+    [canvas, 'pointerup'],
+    [canvas, 'pointercancel'],
+    [window, 'touchend'],
+    [window, 'touchcancel'],
+    [document, 'touchend'],
+    [document, 'touchcancel'],
+    [window, 'blur']
+  ];
+  for (const [target, evtName] of releaseHandlers) {
+    target.addEventListener(evtName, () => {
       resetStick();
-    }
-  }, { passive: true });
-  window.addEventListener('touchcancel', (e) => {
-    if (!e.touches || e.touches.length === 0) {
-      resetStick();
-    }
-  }, { passive: true });
-  window.addEventListener('blur', () => {
-    resetStick();
-  });
+    }, { passive: true });
+  }
 
   // プレイヤー
   const player = {
@@ -680,10 +686,15 @@
         }
       },
 
-      forceOpenDoor() {
+      // 3秒経過時：扉を開けると同時に乗車中プレイヤーを強制降車させる
+      forceOpenAndEject() {
+        const playerInside = player.state === 'ELEVATOR' && player.elevObj === this;
         this.state = 'DOOR_OPEN';
         this.doorTimer = 2.4;
         this.closedIdleTimer = 0;
+        if (playerInside) {
+          player.exitElevator(this);
+        }
       },
 
       update(dt) {
@@ -754,17 +765,11 @@
           }
         }
 
+        // エレベーター3秒ルール：IDLEのまま3秒経過したら扉を開けて強制降車
         if (this.state === 'IDLE' && this.hasOccupant()) {
           this.closedIdleTimer += dt;
           if (this.closedIdleTimer >= 3.0) {
-            if (playerInside) {
-              player.elevAimFloor = this.currentFloor;
-              player.elevAimHoldTimer = 0;
-              player.elevHasMovedAim = false;
-              player.elevDecisionTimer = 0;
-              player.elevConfirmedDest = null;
-            }
-            this.forceOpenDoor();
+            this.forceOpenAndEject();
           }
         } else {
           this.closedIdleTimer = 0;
@@ -1669,8 +1674,14 @@
       drawSmartCountdown();
     }
 
+    // 指を押している間だけスティックを描画（プレイ画面の境界内のみ）
     if (stick.active && overlay.classList.contains('hidden')) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(0, 0, canvas.width, canvas.height);
+      ctx.clip();
       drawFloatingStick();
+      ctx.restore();
     }
   }
 
