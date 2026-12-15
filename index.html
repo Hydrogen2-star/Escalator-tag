@@ -197,7 +197,7 @@
   const ENEMY_SPEED = 185;
   const ENTITY_W = 20;
   const ENTITY_H = 34;
-  const ESCALATOR_BOARD_RANGE = 62; // エスカレーター乗降判定の横幅
+  const ESCALATOR_BOARD_RANGE = 62; // エスカレーター乗降判定の横幅を広めに設定
   const ELEVATOR_PROXIMITY_RANGE = 44; // エレベーター付近の鬼の当たり判定距離
 
   const STICK_MAX_RADIUS = 58;
@@ -362,7 +362,7 @@
     bctx.lineTo(stageConfig.buildingRight - 8, roofTop + 14);
     bctx.stroke();
 
-    // 吹き抜け中央に垂れ下がる淡いモールバナー（2本）
+    // 吹き抜け中央に垂れ下がる淡いモールバナー（2本）＋ペンダントライト
     const bannerOffsets = stageConfig.isPortrait ? [-26, 26] : [-44, 44];
     bannerOffsets.forEach((ox, idx) => {
       const bx = stageConfig.centerX + ox;
@@ -379,6 +379,24 @@
         : 'rgba(245, 158, 11, 0.12)';
       bctx.fillRect(bx - 6, roofTop + 14, 12, bh - 8);
     });
+
+    // 追加：天井付近の小さなペンダントライト点在
+    const pendantXs = stageConfig.isPortrait
+      ? [140, 268, 352, 480]
+      : [185, 385, 520, 655, 855];
+    for (const plx of pendantXs) {
+      bctx.strokeStyle = 'rgba(120, 113, 108, 0.22)';
+      bctx.lineWidth = 1;
+      bctx.beginPath();
+      bctx.moveTo(plx, roofTop + 4);
+      bctx.lineTo(plx, roofTop + 18);
+      bctx.stroke();
+
+      bctx.fillStyle = 'rgba(253, 224, 71, 0.42)';
+      bctx.beginPath();
+      bctx.arc(plx, roofTop + 20, 3.2, 0, Math.PI * 2);
+      bctx.fill();
+    }
 
     // 構造柱＆柱上のモール装飾帯
     for (const px of stageConfig.pillarXs) {
@@ -402,7 +420,7 @@
       const shopH = 38;
       const shopTop = fy - shopH;
 
-      // 各階店舗ゾーンの壁面ブロック（中央吹き抜け番号付近は少し控えめ）
+      // 各階店舗ゾーンの壁面ブロック
       const shopBlocks = stageConfig.isPortrait
         ? [
             { x: stageConfig.buildingLeft + 8, w: 88 },
@@ -445,6 +463,12 @@
           bctx.stroke();
         }
       });
+
+      // 追加：フロア間の小さなキオスク／ベンチ風アクセント
+      const kioskX = stageConfig.isPortrait ? stageConfig.centerX - 18 : stageConfig.centerX - 24;
+      const kioskW = stageConfig.isPortrait ? 36 : 48;
+      bctx.fillStyle = 'rgba(168, 162, 158, 0.20)';
+      bctx.fillRect(kioskX, fy - 13, kioskW, 4);
 
       // 天井照明ライン（フロア上部）
       const lightY = fy - stageConfig.floorHeight + 14;
@@ -1238,17 +1262,17 @@
             : (Math.abs(elev.currentFloor - curr.floor) * stageConfig.floorHeight) / elev.speed + (elevatorLoopActive ? 1.2 : 2.5);
           const elevTravel = (Math.abs(targetFloor - curr.floor) * stageConfig.floorHeight) / elev.speed;
 
-          let elevMult = 1.0;
+          let elevMult = 0.92; // ほんの少しだけエレベーターの割合を上げる微調整
           if (elevatorLoopActive) {
             elevMult = 0.45;
           } else if (isShortFloorHop && enemy.preferEscalator) {
-            elevMult = 1.65;
+            elevMult = 1.55;
           } else if (isLongFloorHop) {
-            elevMult = 0.65;
+            elevMult = 0.62;
           }
 
           if (!elevatorLoopActive && isSingleFloorHop) {
-            elevMult *= 1.22;
+            elevMult *= 1.18;
           }
 
           // 同じ階に止まっているエレベーターでも、鬼の現在位置と左右逆側にあるものを使う割合だけを少し下げる
@@ -1610,7 +1634,7 @@
 
     const skirtThick = 6;
     const glassHeight = 16;
-    // 第2弾カラー案：上り＝シアン、下り＝アンバー
+    // 固定カラー：上り＝シアン、下り＝アンバー
     const handrailColor = isUp ? '#0284c7' : '#d97706';
     const handrailHighlight = isUp ? '#bae6fd' : '#fde68a';
 
@@ -2124,7 +2148,7 @@
     ctx.restore();
   }
 
-  // 第2弾キャラクター：プレイヤー＝ライトフーディ＆ヘッドホンランナー、鬼＝フードマントのチェイサー
+  // 第2弾キャラクター：プレイヤーは縦サイズ維持のまま横幅・密度を増量、鬼はフードマントのチェイサー
   function drawWalkerFigure(x, y, opts) {
     const scale = opts.scale || 1;
     const facing = opts.facing || 1;
@@ -2139,9 +2163,9 @@
     ctx.translate(x, y);
 
     // 足元シャドウ
-    ctx.fillStyle = 'rgba(28, 25, 23, 0.2)';
+    ctx.fillStyle = 'rgba(28, 25, 23, 0.22)';
     ctx.beginPath();
-    ctx.ellipse(0, 0, 10.5 * scale, 2.8 * scale, 0, 0, Math.PI * 2);
+    ctx.ellipse(0, 0, (isPlayer ? 13 : 10.5) * scale, 3 * scale, 0, 0, Math.PI * 2);
     ctx.fill();
 
     ctx.translate(0, -lift);
@@ -2152,86 +2176,91 @@
     const headCenterY = -29.5;
 
     if (isPlayer) {
-      // プレイヤー：爽やかなホワイト＆スカイブルーのランナー
+      // プレイヤー：縦丈そのまま・横幅と密度をアップしたランナー
       const jacketFill = '#f8fafc';
       const jacketStroke = '#0284c7';
       const pantsFill = '#1e3a8a';
 
-      // 奥の脚・奥の腕
+      // 奥の脚・奥の腕（太め）
       ctx.strokeStyle = '#334155';
-      ctx.lineWidth = 3.2;
+      ctx.lineWidth = 4.6;
       ctx.lineCap = 'round';
       ctx.beginPath();
-      ctx.moveTo(0, hipY);
-      ctx.lineTo(-swing * 7, -1.5);
+      ctx.moveTo(-1, hipY);
+      ctx.lineTo(-swing * 7.5, -1.5);
       ctx.stroke();
 
       ctx.strokeStyle = '#0284c7';
-      ctx.lineWidth = 2.8;
+      ctx.lineWidth = 4.2;
       ctx.beginPath();
       ctx.moveTo(0, torsoTopY + 3);
-      ctx.lineTo(swing * 6, torsoTopY + 10);
+      ctx.lineTo(swing * 6.5, torsoTopY + 10);
       ctx.stroke();
 
-      // 手前の脚＋スニーカー
+      // 手前の脚＋大きめスニーカー
       ctx.strokeStyle = pantsFill;
-      ctx.lineWidth = 3.5;
+      ctx.lineWidth = 4.8;
       ctx.beginPath();
-      ctx.moveTo(0, hipY);
-      ctx.lineTo(swing * 7, -1.5);
+      ctx.moveTo(1, hipY);
+      ctx.lineTo(swing * 7.5, -1.5);
       ctx.stroke();
 
       ctx.fillStyle = '#38bdf8';
+      ctx.strokeStyle = '#0369a1';
+      ctx.lineWidth = 1.3;
       ctx.beginPath();
-      ctx.roundRect(swing * 7 - 1, -3.5, 6.5, 3.5, 1.5);
+      ctx.roundRect(swing * 7.5 - 1.5, -4, 8.5, 4, 1.8);
       ctx.fill();
+      ctx.stroke();
 
-      // ジャケット胴体
+      // ジャケット胴体（幅広・存在感アップ）
       ctx.fillStyle = jacketFill;
       ctx.strokeStyle = jacketStroke;
-      ctx.lineWidth = 1.8;
-      ctx.beginPath();
-      ctx.roundRect(-6, torsoTopY, 12, 12, 4);
-      ctx.fill();
-      ctx.stroke();
-
-      // サイドライン
-      ctx.fillStyle = '#0ea5e9';
-      ctx.fillRect(-1.5, torsoTopY + 1, 3, 11);
-
-      // 頭＆ヘッドホン
-      ctx.fillStyle = '#ffedd5';
-      ctx.strokeStyle = '#334155';
-      ctx.lineWidth = 1.6;
-      ctx.beginPath();
-      ctx.arc(0.5, headCenterY, 5.8, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-
-      // ヘッドホンバンド＆イヤーパッド
-      ctx.strokeStyle = '#0284c7';
       ctx.lineWidth = 2.2;
       ctx.beginPath();
-      ctx.arc(0.5, headCenterY, 6.4, Math.PI * 1.05, Math.PI * 1.9);
+      ctx.roundRect(-8.8, torsoTopY, 17.6, 12.2, 4.5);
+      ctx.fill();
+      ctx.stroke();
+
+      // 胸元のダブルライン＆アクセント
+      ctx.fillStyle = '#0ea5e9';
+      ctx.fillRect(-3.8, torsoTopY + 1.5, 3, 10.5);
+      ctx.fillStyle = '#38bdf8';
+      ctx.fillRect(0.8, torsoTopY + 1.5, 2.5, 10.5);
+
+      // 頭＆大きめヘッドホン
+      ctx.fillStyle = '#ffedd5';
+      ctx.strokeStyle = '#334155';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(0.5, headCenterY, 6.8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // ヘッドホンバンド＆厚めのイヤーパッド
+      ctx.strokeStyle = '#0284c7';
+      ctx.lineWidth = 2.8;
+      ctx.beginPath();
+      ctx.arc(0.5, headCenterY, 7.6, Math.PI * 1.05, Math.PI * 1.9);
       ctx.stroke();
 
       ctx.fillStyle = '#0369a1';
       ctx.beginPath();
-      ctx.roundRect(-2.5, headCenterY - 2.5, 4.2, 5.5, 1.5);
+      ctx.roundRect(-3.2, headCenterY - 3, 5.2, 6.5, 2);
       ctx.fill();
 
       // 目
       ctx.fillStyle = '#0f172a';
       ctx.beginPath();
-      ctx.arc(3.6, headCenterY - 0.5, 1.25, 0, Math.PI * 2);
+      ctx.arc(4.2, headCenterY - 0.5, 1.5, 0, Math.PI * 2);
       ctx.fill();
 
-      // 手前の腕
+      // 手前の腕（太め）
       ctx.strokeStyle = jacketStroke;
-      ctx.lineWidth = 3;
+      ctx.lineWidth = 4.4;
       ctx.beginPath();
       ctx.moveTo(0, torsoTopY + 3);
-      ctx.lineTo(-swing * 6.5, torsoTopY + 10.5);
+      ctx.lineTo(-swing * 7, torsoTopY + 10.5);
       ctx.stroke();
 
     } else {
