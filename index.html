@@ -165,7 +165,7 @@
       <h1 id="overlay-title">MALL ESCAPE</h1>
       <p id="overlay-desc">
         吹き抜けショッピングモールで鬼から逃げ切れ！<br>
-        エメラルド手すりが「上り」、ローズコーラル手すりが「下り」のエスカレーター。<br>
+        シアン手すりが「上り」、アンバー手すりが「下り」のエスカレーター。<br>
         エスカレーター乗車中の鬼に触れてもセーフ。
       </p>
       <div id="final-score" class="hidden"></div>
@@ -197,7 +197,7 @@
   const ENEMY_SPEED = 185;
   const ENTITY_W = 20;
   const ENTITY_H = 34;
-  const ESCALATOR_BOARD_RANGE = 62; // エスカレーター乗降判定の横幅を広めに設定
+  const ESCALATOR_BOARD_RANGE = 62; // エスカレーター乗降判定の横幅
   const ELEVATOR_PROXIMITY_RANGE = 44; // エレベーター付近の鬼の当たり判定距離
 
   const STICK_MAX_RADIUS = 58;
@@ -339,90 +339,164 @@
     const totalH = stageConfig.baseY - topY;
     const bWidth = stageConfig.buildingRight - stageConfig.buildingLeft;
 
+    // ビル外殻＆吹き抜けアトリウムベース
     const bgGrad = bctx.createLinearGradient(0, topY, 0, stageConfig.baseY);
-    bgGrad.addColorStop(0, '#dbeafe');
-    bgGrad.addColorStop(0.38, '#f8f6f2');
-    bgGrad.addColorStop(1, '#f3ece1');
+    bgGrad.addColorStop(0, '#cfe6fb');
+    bgGrad.addColorStop(0.32, '#f7f3eb');
+    bgGrad.addColorStop(1, '#ede3d2');
     bctx.fillStyle = bgGrad;
     bctx.fillRect(stageConfig.buildingLeft, topY, bWidth, totalH);
 
-    // 吹き抜け上部のガラス天窓・梁ディテール（薄めで視認性維持）
-    bctx.strokeStyle = 'rgba(148, 163, 184, 0.25)';
-    bctx.lineWidth = 1;
-    const skylightTop = topY + 12;
+    // ビル外壁・ガラスカーテンウォール風グリッド（最外周）
+    bctx.strokeStyle = 'rgba(100, 116, 139, 0.24)';
+    bctx.lineWidth = 1.5;
+    bctx.strokeRect(stageConfig.buildingLeft, topY, bWidth, totalH);
+
+    // アトリウム上部の天窓アーチ＆吊り下げモールバナー
+    const roofTop = topY + 6;
+    bctx.strokeStyle = 'rgba(71, 85, 105, 0.22)';
+    bctx.lineWidth = 1.2;
     bctx.beginPath();
-    bctx.moveTo(stageConfig.buildingLeft + 10, skylightTop);
-    bctx.lineTo(stageConfig.buildingRight - 10, skylightTop);
+    bctx.moveTo(stageConfig.buildingLeft + 8, roofTop + 14);
+    bctx.lineTo(stageConfig.centerX, roofTop);
+    bctx.lineTo(stageConfig.buildingRight - 8, roofTop + 14);
     bctx.stroke();
 
-    const ribCount = stageConfig.isPortrait ? 8 : 14;
-    for (let i = 1; i < ribCount; i++) {
-      const rx = stageConfig.buildingLeft + (bWidth / ribCount) * i;
+    // 吹き抜け中央に垂れ下がる淡いモールバナー（2本）
+    const bannerOffsets = stageConfig.isPortrait ? [-26, 26] : [-44, 44];
+    bannerOffsets.forEach((ox, idx) => {
+      const bx = stageConfig.centerX + ox;
+      const bh = idx === 0 ? 46 : 36;
+      bctx.strokeStyle = 'rgba(120, 113, 108, 0.25)';
+      bctx.lineWidth = 1;
       bctx.beginPath();
-      bctx.moveTo(rx, topY);
-      bctx.lineTo(rx - 18, skylightTop + 26);
+      bctx.moveTo(bx, roofTop + 6);
+      bctx.lineTo(bx, roofTop + 6 + bh);
       bctx.stroke();
-    }
 
-    // 柱とショップサイン／装飾ライン
-    bctx.fillStyle = 'rgba(214, 198, 175, 0.24)';
+      bctx.fillStyle = idx === 0
+        ? 'rgba(14, 165, 233, 0.12)'
+        : 'rgba(245, 158, 11, 0.12)';
+      bctx.fillRect(bx - 6, roofTop + 14, 12, bh - 8);
+    });
+
+    // 構造柱＆柱上のモール装飾帯
     for (const px of stageConfig.pillarXs) {
-      bctx.fillRect(px - 8, topY, 16, totalH);
+      bctx.fillStyle = 'rgba(180, 162, 138, 0.22)';
+      bctx.fillRect(px - 9, topY, 18, totalH);
+      bctx.strokeStyle = 'rgba(120, 113, 108, 0.18)';
+      bctx.lineWidth = 1;
+      bctx.strokeRect(px - 9, topY, 18, totalH);
     }
 
-    // 各フロアの淡いショップ帯・照明バー・観葉鉢シルエット
+    // 各フロアのショッピングモール店舗ファサード・ショーウィンドウ・看板・手すり
+    const shopPalettes = [
+      'rgba(186, 230, 253, 0.24)',
+      'rgba(254, 240, 138, 0.22)',
+      'rgba(254, 205, 211, 0.20)',
+      'rgba(187, 247, 208, 0.22)'
+    ];
+
     for (let f = 1; f <= NUM_FLOORS; f++) {
       const fy = getFloorY(f);
-      const bandTop = fy - 24;
+      const shopH = 38;
+      const shopTop = fy - shopH;
 
-      // ショップ壁面の薄いアクセント帯
-      bctx.fillStyle = f % 2 === 0
-        ? 'rgba(224, 242, 254, 0.25)'
-        : 'rgba(254, 243, 199, 0.22)';
-      bctx.fillRect(stageConfig.buildingLeft + 4, bandTop, bWidth - 8, 18);
+      // 各階店舗ゾーンの壁面ブロック（中央吹き抜け番号付近は少し控えめ）
+      const shopBlocks = stageConfig.isPortrait
+        ? [
+            { x: stageConfig.buildingLeft + 8, w: 88 },
+            { x: stageConfig.buildingRight - 96, w: 88 }
+          ]
+        : [
+            { x: stageConfig.buildingLeft + 74, w: 120 },
+            { x: stageConfig.buildingLeft + 210, w: 110 },
+            { x: stageConfig.buildingRight - 320, w: 110 },
+            { x: stageConfig.buildingRight - 194, w: 120 }
+          ];
 
-      // ショップ看板風の小さなプレート
-      const signWidths = stageConfig.isPortrait ? [44, 38] : [68, 56, 62];
-      const signStart = stageConfig.centerX - (stageConfig.isPortrait ? 56 : 95);
-      bctx.fillStyle = 'rgba(120, 113, 108, 0.16)';
-      bctx.strokeStyle = 'rgba(120, 113, 108, 0.22)';
-      bctx.lineWidth = 1;
-      for (let s = 0; s < signWidths.length; s++) {
-        const sw = signWidths[s];
-        const sx = signStart + s * (sw + 18);
+      shopBlocks.forEach((blk, idx) => {
+        const tone = shopPalettes[(f + idx) % shopPalettes.length];
+        bctx.fillStyle = tone;
         bctx.beginPath();
-        bctx.roundRect(sx, bandTop + 3, sw, 10, 3);
+        bctx.roundRect(blk.x, shopTop, blk.w, shopH - 6, 4);
         bctx.fill();
+
+        bctx.strokeStyle = 'rgba(120, 113, 108, 0.24)';
+        bctx.lineWidth = 1;
+        bctx.stroke();
+
+        // 店舗サインボード
+        bctx.fillStyle = 'rgba(255, 255, 255, 0.45)';
+        bctx.fillRect(blk.x + 8, shopTop + 5, Math.min(56, blk.w - 16), 8);
+
+        // ショーウィンドウ（縦格子でディスプレイ風）
+        const winTop = shopTop + 17;
+        const winH = 14;
+        bctx.fillStyle = 'rgba(255, 255, 255, 0.35)';
+        bctx.fillRect(blk.x + 8, winTop, blk.w - 16, winH);
+        bctx.strokeStyle = 'rgba(100, 116, 139, 0.22)';
+        bctx.strokeRect(blk.x + 8, winTop, blk.w - 16, winH);
+
+        for (let gx = blk.x + 22; gx < blk.x + blk.w - 12; gx += 16) {
+          bctx.beginPath();
+          bctx.moveTo(gx, winTop);
+          bctx.lineTo(gx, winTop + winH);
+          bctx.stroke();
+        }
+      });
+
+      // 天井照明ライン（フロア上部）
+      const lightY = fy - stageConfig.floorHeight + 14;
+      if (lightY > topY + 12) {
+        bctx.strokeStyle = 'rgba(254, 249, 195, 0.65)';
+        bctx.lineWidth = 2.5;
+        bctx.beginPath();
+        bctx.moveTo(stageConfig.buildingLeft + 60, lightY);
+        bctx.lineTo(stageConfig.centerX - 60, lightY);
+        bctx.moveTo(stageConfig.centerX + 60, lightY);
+        bctx.lineTo(stageConfig.buildingRight - 60, lightY);
         bctx.stroke();
       }
 
-      // 吹き抜け手すり風の細線（床ラインの少し上）
-      bctx.strokeStyle = 'rgba(148, 163, 184, 0.28)';
-      bctx.lineWidth = 1.2;
+      // 吹き抜けガラス手すり＆支柱（フロア縁の少し上）
+      const railY = fy - 11;
+      bctx.strokeStyle = 'rgba(100, 116, 139, 0.30)';
+      bctx.lineWidth = 1.4;
       bctx.beginPath();
-      bctx.moveTo(stageConfig.buildingLeft + 6, fy - 9);
-      bctx.lineTo(stageConfig.buildingRight - 6, fy - 9);
+      bctx.moveTo(stageConfig.buildingLeft + 4, railY);
+      bctx.lineTo(stageConfig.buildingRight - 4, railY);
       bctx.stroke();
 
-      // 端側の小さな観葉植物シルエット
-      const plantXs = [stageConfig.buildingLeft + 18, stageConfig.buildingRight - 18];
-      for (const plx of plantXs) {
-        bctx.fillStyle = 'rgba(168, 162, 158, 0.35)';
-        bctx.fillRect(plx - 5, fy - 8, 10, 8);
-        bctx.fillStyle = 'rgba(74, 222, 128, 0.24)';
+      const postStep = stageConfig.isPortrait ? 44 : 64;
+      bctx.strokeStyle = 'rgba(148, 163, 184, 0.25)';
+      bctx.lineWidth = 1;
+      for (let rx = stageConfig.buildingLeft + 24; rx < stageConfig.buildingRight - 16; rx += postStep) {
         bctx.beginPath();
-        bctx.arc(plx - 4, fy - 12, 5, 0, Math.PI * 2);
-        bctx.arc(plx + 4, fy - 12, 5, 0, Math.PI * 2);
-        bctx.arc(plx, fy - 16, 5.5, 0, Math.PI * 2);
+        bctx.moveTo(rx, railY);
+        bctx.lineTo(rx, fy - 1);
+        bctx.stroke();
+      }
+
+      // プランター・観葉植物
+      const planterXs = [stageConfig.buildingLeft + 22, stageConfig.buildingRight - 22];
+      for (const plx of planterXs) {
+        bctx.fillStyle = 'rgba(146, 124, 102, 0.34)';
+        bctx.fillRect(plx - 7, fy - 9, 14, 9);
+        bctx.fillStyle = 'rgba(52, 211, 153, 0.26)';
+        bctx.beginPath();
+        bctx.arc(plx - 5, fy - 13, 5.5, 0, Math.PI * 2);
+        bctx.arc(plx + 5, fy - 13, 5.5, 0, Math.PI * 2);
+        bctx.arc(plx, fy - 18, 6.5, 0, Math.PI * 2);
         bctx.fill();
       }
     }
 
-    // 差し込み光
+    // トップライトからの差し込み光
     for (let i = 0; i < stageConfig.rayBaseXs.length; i++) {
       const rx = stageConfig.rayBaseXs[i];
       const rayGrad = bctx.createLinearGradient(rx, topY, rx + 70, stageConfig.baseY);
-      rayGrad.addColorStop(0, 'rgba(255, 255, 255, 0.34)');
+      rayGrad.addColorStop(0, 'rgba(255, 255, 255, 0.30)');
       rayGrad.addColorStop(1, 'rgba(255, 255, 255, 0.0)');
       bctx.fillStyle = rayGrad;
       bctx.beginPath();
@@ -1102,7 +1176,8 @@
     const visitedCost = {};
     visitedCost[enemy.floor] = 0;
 
-    const candidatePlans = [];
+    let bestPlan = null;
+    let minTotalCost = Infinity;
 
     while (queue.length > 0) {
       let minIdx = 0;
@@ -1113,12 +1188,14 @@
       }
       const curr = queue.splice(minIdx, 1)[0];
 
+      if (curr.cost >= minTotalCost) continue;
+
       if (curr.floor === targetFloor) {
         const finalWalkCost = Math.abs(targetX - curr.x) / ENEMY_SPEED;
-        candidatePlans.push({
-          cost: curr.cost + finalWalkCost,
-          plan: curr.firstStep || { action: 'CHASE', x: targetX, exactEscDrop: false }
-        });
+        if (curr.cost + finalWalkCost < minTotalCost) {
+          minTotalCost = curr.cost + finalWalkCost;
+          bestPlan = curr.firstStep || { action: 'CHASE', x: targetX, exactEscDrop: false };
+        }
         continue;
       }
 
@@ -1131,14 +1208,13 @@
           let escMult = 1.0;
           if (isShortFloorHop && enemy.preferEscalator && !elevatorLoopActive) {
             escMult = 0.55;
-          } else if (isLongFloorHop && !elevatorLoopActive) {
-            // 3階差以上でもエスカレータールートが極端に不利にならないよう緩和＋ランダム揺らぎ
-            escMult = 0.85 + Math.random() * 0.35;
+          } else if (isLongFloorHop) {
+            escMult = 1.35;
           }
 
           const nextCost = curr.cost + (walkTime + rideTime) * escMult;
 
-          if (visitedCost[esc.toFloor] === undefined || nextCost < visitedCost[esc.toFloor] + 2.2) {
+          if (visitedCost[esc.toFloor] === undefined || nextCost < visitedCost[esc.toFloor] + 1.5) {
             if (visitedCost[esc.toFloor] === undefined || nextCost < visitedCost[esc.toFloor]) {
               visitedCost[esc.toFloor] = nextCost;
             }
@@ -1162,76 +1238,43 @@
             : (Math.abs(elev.currentFloor - curr.floor) * stageConfig.floorHeight) / elev.speed + (elevatorLoopActive ? 1.2 : 2.5);
           const elevTravel = (Math.abs(targetFloor - curr.floor) * stageConfig.floorHeight) / elev.speed;
 
-          // プレイヤーのX座標と反対側にあるエレベーターは遠回りになりやすいので重みを増やす
-          const playerOnRight = targetX >= stageConfig.centerX;
-          const elevIsOppositeSide = (playerOnRight && elev.id === 'LEFT') || (!playerOnRight && elev.id === 'RIGHT');
-
           let elevMult = 1.0;
           if (elevatorLoopActive) {
             elevMult = 0.45;
           } else if (isShortFloorHop && enemy.preferEscalator) {
             elevMult = 1.65;
           } else if (isLongFloorHop) {
-            // 遠距離でも反対側エレベーター確定にしないようベースコストをやや高めに
-            elevMult = 1.15 + Math.random() * 0.45;
+            elevMult = 0.65;
           }
 
           if (!elevatorLoopActive && isSingleFloorHop) {
             elevMult *= 1.22;
           }
 
-          if (!elevatorLoopActive && elevIsOppositeSide) {
-            // 反対側エレベーターは基本遠回り扱い（ランダムで低確率に選ばれる程度）
-            elevMult *= 1.75;
+          // 同じ階に止まっているエレベーターでも、鬼の現在位置と左右逆側にあるものを使う割合だけを少し下げる
+          const isStoppedOnSameFloor = elev.currentFloor === curr.floor && elev.state !== 'MOVING';
+          const isOppositeSideFromEnemy = (curr.x >= stageConfig.centerX && elev.x < stageConfig.centerX) ||
+                                        (curr.x < stageConfig.centerX && elev.x >= stageConfig.centerX);
+          if (isStoppedOnSameFloor && isOppositeSideFromEnemy) {
+            elevMult *= 1.35;
           }
 
           const elevTotalCost = curr.cost + (walkToElev + elevWait + elevTravel) * elevMult;
 
-          candidatePlans.push({
-            cost: elevTotalCost,
-            plan: curr.firstStep || {
+          if (elevTotalCost < minTotalCost) {
+            minTotalCost = elevTotalCost;
+            bestPlan = curr.firstStep || {
               action: 'USE_ELEVATOR',
               elev: elev,
               x: elev.x,
               destFloor: targetFloor
-            }
-          });
+            };
+          }
         }
       }
     }
 
-    if (candidatePlans.length === 0) {
-      return { action: 'CHASE', x: targetX, exactEscDrop: false };
-    }
-
-    // 上位候補から重み付きランダムで選ぶことで、「反対側エレベーターほぼ確定」を崩す
-    candidatePlans.sort((a, b) => a.cost - b.cost);
-    const topCandidates = candidatePlans.slice(0, Math.min(4, candidatePlans.length));
-
-    const weights = topCandidates.map((c, idx) => {
-      const diffFromBest = Math.max(0, c.cost - topCandidates[0].cost);
-      let w = Math.exp(-diffFromBest * 0.85) / (idx + 1);
-      if (c.plan && c.plan.action === 'USE_ELEVATOR' && c.plan.elev) {
-        const playerOnRight = targetX >= stageConfig.centerX;
-        const isOpposite = (playerOnRight && c.plan.elev.id === 'LEFT') || (!playerOnRight && c.plan.elev.id === 'RIGHT');
-        if (isOpposite && !elevatorLoopActive) {
-          // 反対側エレベーターはたまにだけ出るランダム枠にする
-          w *= 0.16;
-        }
-      }
-      return Math.max(0.01, w);
-    });
-
-    const totalWeight = weights.reduce((acc, v) => acc + v, 0);
-    let r = Math.random() * totalWeight;
-    for (let i = 0; i < topCandidates.length; i++) {
-      r -= weights[i];
-      if (r <= 0) {
-        return topCandidates[i].plan;
-      }
-    }
-
-    return topCandidates[0].plan;
+    return bestPlan || { action: 'CHASE', x: targetX, exactEscDrop: false };
   }
 
   function updateStickRepeat(dt) {
@@ -1567,9 +1610,9 @@
 
     const skirtThick = 6;
     const glassHeight = 16;
-    // 第1弾カラー案：上り＝エメラルドグリーン、下り＝ローズコーラル
-    const handrailColor = isUp ? '#059669' : '#e11d48';
-    const handrailHighlight = isUp ? '#a7f3d0' : '#fecdd3';
+    // 第2弾カラー案：上り＝シアン、下り＝アンバー
+    const handrailColor = isUp ? '#0284c7' : '#d97706';
+    const handrailHighlight = isUp ? '#bae6fd' : '#fde68a';
 
     ctx.fillStyle = '#94a3b8';
     ctx.strokeStyle = '#334155';
@@ -1583,7 +1626,7 @@
     ctx.fill();
     ctx.stroke();
 
-    ctx.fillStyle = isUp ? 'rgba(167, 243, 208, 0.36)' : 'rgba(254, 205, 211, 0.36)';
+    ctx.fillStyle = isUp ? 'rgba(186, 230, 253, 0.36)' : 'rgba(253, 230, 138, 0.36)';
     ctx.beginPath();
     ctx.moveTo(esc.startX + nx * skirtThick, esc.startY + ny * skirtThick);
     ctx.lineTo(esc.endX + nx * skirtThick, esc.endY + ny * skirtThick);
@@ -1781,7 +1824,7 @@
       ctx.lineTo(stageConfig.buildingRight, y);
       ctx.stroke();
 
-      ctx.fillStyle = 'rgba(120, 90, 55, 0.18)';
+      ctx.fillStyle = 'rgba(120, 90, 55, 0.22)';
       ctx.font = stageConfig.isPortrait ? '800 26px sans-serif' : '800 32px sans-serif';
       ctx.fillText(`${f}F`, stageConfig.centerX, y - 16);
 
@@ -2081,7 +2124,7 @@
     ctx.restore();
   }
 
-  // ラベルなしで歩行アニメーションする人型キャラクター描画
+  // 第2弾キャラクター：プレイヤー＝ライトフーディ＆ヘッドホンランナー、鬼＝フードマントのチェイサー
   function drawWalkerFigure(x, y, opts) {
     const scale = opts.scale || 1;
     const facing = opts.facing || 1;
@@ -2089,114 +2132,189 @@
     const isPlayer = opts.role === 'player';
     const isSpecial = !!opts.isSpecial;
 
-    const stride = moving ? Math.sin(walkCycleTime) : 0;
-    const bob = moving ? Math.abs(Math.cos(walkCycleTime)) * 2.2 * scale : 0;
+    const swing = moving ? Math.sin(walkCycleTime) : 0;
+    const lift = moving ? Math.abs(Math.cos(walkCycleTime)) * 2.5 * scale : 0;
 
     ctx.save();
     ctx.translate(x, y);
 
-    // 足元影
-    ctx.fillStyle = 'rgba(28, 25, 23, 0.18)';
+    // 足元シャドウ
+    ctx.fillStyle = 'rgba(28, 25, 23, 0.2)';
     ctx.beginPath();
-    ctx.ellipse(0, 0, 10 * scale, 2.8 * scale, 0, 0, Math.PI * 2);
+    ctx.ellipse(0, 0, 10.5 * scale, 2.8 * scale, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    ctx.translate(0, -bob);
+    ctx.translate(0, -lift);
     ctx.scale(facing * scale, scale);
 
-    const legLen = 11;
-    const hipY = -12;
-    const shoulderY = -23;
-    const headY = -29;
+    const hipY = -11.5;
+    const torsoTopY = -23;
+    const headCenterY = -29.5;
 
-    const bodyColor = isPlayer ? '#0284c7' : (isSpecial ? '#be123c' : '#dc2626');
-    const bodyStroke = isPlayer ? '#0369a1' : '#7f1d1d';
-    const limbColor = isPlayer ? '#1e293b' : '#450a0a';
-    const headColor = isPlayer ? '#38bdf8' : '#fb7185';
+    if (isPlayer) {
+      // プレイヤー：爽やかなホワイト＆スカイブルーのランナー
+      const jacketFill = '#f8fafc';
+      const jacketStroke = '#0284c7';
+      const pantsFill = '#1e3a8a';
 
-    // 奥の脚・奥の腕
-    ctx.strokeStyle = limbColor;
-    ctx.lineWidth = 3.2;
-    ctx.lineCap = 'round';
-
-    ctx.beginPath();
-    ctx.moveTo(0, hipY);
-    ctx.lineTo(-stride * 6.5, hipY + legLen - Math.max(0, stride) * 2.5);
-    ctx.stroke();
-
-    ctx.beginPath();
-    ctx.moveTo(0, shoulderY + 2);
-    ctx.lineTo(stride * 5.5, shoulderY + 9);
-    ctx.stroke();
-
-    // 胴体（ジャケット／パーカー風）
-    ctx.fillStyle = bodyColor;
-    ctx.strokeStyle = bodyStroke;
-    ctx.lineWidth = 1.8;
-    ctx.beginPath();
-    ctx.roundRect(-6.5, shoulderY, 13, 12.5, 4);
-    ctx.fill();
-    ctx.stroke();
-
-    // プレイヤーは胸元に明るいライン、鬼は威嚇ライン
-    ctx.strokeStyle = isPlayer ? '#e0f2fe' : '#fde047';
-    ctx.lineWidth = 1.5;
-    ctx.beginPath();
-    ctx.moveTo(-3.5, shoulderY + 4);
-    ctx.lineTo(3.5, shoulderY + 4);
-    ctx.stroke();
-
-    // 手前の脚
-    ctx.strokeStyle = limbColor;
-    ctx.lineWidth = 3.4;
-    ctx.beginPath();
-    ctx.moveTo(0, hipY);
-    ctx.lineTo(stride * 6.5, hipY + legLen - Math.max(0, -stride) * 2.5);
-    ctx.stroke();
-
-    // 頭
-    ctx.fillStyle = headColor;
-    ctx.strokeStyle = bodyStroke;
-    ctx.lineWidth = 1.8;
-    ctx.beginPath();
-    ctx.arc(0.5, headY, 6.2, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-
-    // 鬼はツノを生やして見た目で区別（特別個体は少し長め）
-    if (!isPlayer) {
-      ctx.fillStyle = isSpecial ? '#facc15' : '#fef08a';
-      ctx.strokeStyle = '#7f1d1d';
-      ctx.lineWidth = 1.1;
-      const hornTipY = isSpecial ? headY - 11.5 : headY - 9.5;
+      // 奥の脚・奥の腕
+      ctx.strokeStyle = '#334155';
+      ctx.lineWidth = 3.2;
+      ctx.lineCap = 'round';
       ctx.beginPath();
-      ctx.moveTo(-2.5, headY - 4.5);
-      ctx.lineTo(-1.2, hornTipY);
-      ctx.lineTo(1.2, headY - 5);
+      ctx.moveTo(0, hipY);
+      ctx.lineTo(-swing * 7, -1.5);
+      ctx.stroke();
+
+      ctx.strokeStyle = '#0284c7';
+      ctx.lineWidth = 2.8;
+      ctx.beginPath();
+      ctx.moveTo(0, torsoTopY + 3);
+      ctx.lineTo(swing * 6, torsoTopY + 10);
+      ctx.stroke();
+
+      // 手前の脚＋スニーカー
+      ctx.strokeStyle = pantsFill;
+      ctx.lineWidth = 3.5;
+      ctx.beginPath();
+      ctx.moveTo(0, hipY);
+      ctx.lineTo(swing * 7, -1.5);
+      ctx.stroke();
+
+      ctx.fillStyle = '#38bdf8';
+      ctx.beginPath();
+      ctx.roundRect(swing * 7 - 1, -3.5, 6.5, 3.5, 1.5);
+      ctx.fill();
+
+      // ジャケット胴体
+      ctx.fillStyle = jacketFill;
+      ctx.strokeStyle = jacketStroke;
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.roundRect(-6, torsoTopY, 12, 12, 4);
+      ctx.fill();
+      ctx.stroke();
+
+      // サイドライン
+      ctx.fillStyle = '#0ea5e9';
+      ctx.fillRect(-1.5, torsoTopY + 1, 3, 11);
+
+      // 頭＆ヘッドホン
+      ctx.fillStyle = '#ffedd5';
+      ctx.strokeStyle = '#334155';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.arc(0.5, headCenterY, 5.8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // ヘッドホンバンド＆イヤーパッド
+      ctx.strokeStyle = '#0284c7';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.arc(0.5, headCenterY, 6.4, Math.PI * 1.05, Math.PI * 1.9);
+      ctx.stroke();
+
+      ctx.fillStyle = '#0369a1';
+      ctx.beginPath();
+      ctx.roundRect(-2.5, headCenterY - 2.5, 4.2, 5.5, 1.5);
+      ctx.fill();
+
+      // 目
+      ctx.fillStyle = '#0f172a';
+      ctx.beginPath();
+      ctx.arc(3.6, headCenterY - 0.5, 1.25, 0, Math.PI * 2);
+      ctx.fill();
+
+      // 手前の腕
+      ctx.strokeStyle = jacketStroke;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(0, torsoTopY + 3);
+      ctx.lineTo(-swing * 6.5, torsoTopY + 10.5);
+      ctx.stroke();
+
+    } else {
+      // 鬼：ダークチャコール／クリムゾン〜バイオレットのフード＆マント姿
+      const cloakFill = isSpecial ? '#881337' : '#31102f';
+      const cloakStroke = isSpecial ? '#fb7185' : '#1e1b4b';
+      const accentGlow = isSpecial ? '#fbbf24' : '#f43f5e';
+
+      // 後ろになびくマント裾
+      ctx.fillStyle = cloakFill;
+      ctx.strokeStyle = cloakStroke;
+      ctx.lineWidth = 1.7;
+      ctx.beginPath();
+      ctx.moveTo(-4, torsoTopY + 1);
+      ctx.lineTo(-10 - swing * 2.5, hipY + 2);
+      ctx.lineTo(5, hipY + 1);
       ctx.closePath();
       ctx.fill();
       ctx.stroke();
-    } else {
-      // プレイヤーはキャップのつば
-      ctx.fillStyle = '#0369a1';
+
+      // 脚の動き
+      ctx.strokeStyle = '#1e1b4b';
+      ctx.lineWidth = 3.2;
+      ctx.lineCap = 'round';
       ctx.beginPath();
-      ctx.roundRect(1.5, headY - 4.5, 6.5, 2.5, 1.2);
+      ctx.moveTo(0, hipY);
+      ctx.lineTo(-swing * 6.5, -1.5);
+      ctx.moveTo(0, hipY);
+      ctx.lineTo(swing * 6.5, -1.5);
+      ctx.stroke();
+
+      // 胴体
+      ctx.fillStyle = cloakFill;
+      ctx.strokeStyle = cloakStroke;
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.roundRect(-6.5, torsoTopY, 13, 12.5, 3.5);
       ctx.fill();
+      ctx.stroke();
+
+      // 胸元のアクセント（特別個体はゴールド、通常はローズ）
+      ctx.strokeStyle = accentGlow;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(-2, torsoTopY + 3);
+      ctx.lineTo(3.5, torsoTopY + 6.5);
+      ctx.lineTo(-2, torsoTopY + 10);
+      ctx.stroke();
+
+      // フード頭巾
+      ctx.fillStyle = cloakFill;
+      ctx.strokeStyle = cloakStroke;
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.arc(0.5, headCenterY, 6.4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // フード先端の尖り
+      ctx.beginPath();
+      ctx.moveTo(-3.5, headCenterY - 4.5);
+      ctx.lineTo(-8.5, headCenterY - 2);
+      ctx.lineTo(-4.5, headCenterY + 1.5);
+      ctx.closePath();
+      ctx.fill();
+
+      // 鋭い目（光る瞳）
+      ctx.fillStyle = accentGlow;
+      ctx.beginPath();
+      ctx.moveTo(1.5, headCenterY - 1.5);
+      ctx.lineTo(5.8, headCenterY - 0.3);
+      ctx.lineTo(1.8, headCenterY + 1.2);
+      ctx.closePath();
+      ctx.fill();
+
+      // 腕
+      ctx.strokeStyle = accentGlow;
+      ctx.lineWidth = 2.8;
+      ctx.beginPath();
+      ctx.moveTo(0, torsoTopY + 3);
+      ctx.lineTo(-swing * 6, torsoTopY + 10);
+      ctx.stroke();
     }
-
-    // 目（進行方向を向く）
-    ctx.fillStyle = '#0f172a';
-    ctx.beginPath();
-    ctx.arc(3.5, headY - 0.5, 1.35, 0, Math.PI * 2);
-    ctx.fill();
-
-    // 手前の腕
-    ctx.strokeStyle = bodyStroke;
-    ctx.lineWidth = 3.1;
-    ctx.beginPath();
-    ctx.moveTo(0, shoulderY + 2);
-    ctx.lineTo(-stride * 6, shoulderY + 9.5);
-    ctx.stroke();
 
     ctx.restore();
   }
