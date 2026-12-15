@@ -165,7 +165,7 @@
       <h1 id="overlay-title">MALL ESCAPE</h1>
       <p id="overlay-desc">
         吹き抜けショッピングモールで鬼から逃げ切れ！<br>
-        ミント手すりが「上り」、コーラル手すりが「下り」のエスカレーター。<br>
+        エメラルド手すりが「上り」、ローズコーラル手すりが「下り」のエスカレーター。<br>
         エスカレーター乗車中の鬼に触れてもセーフ。
       </p>
       <div id="final-score" class="hidden"></div>
@@ -197,7 +197,7 @@
   const ENEMY_SPEED = 185;
   const ENTITY_W = 20;
   const ENTITY_H = 34;
-  const ESCALATOR_BOARD_RANGE = 42; // エスカレーター乗降判定の横幅
+  const ESCALATOR_BOARD_RANGE = 62; // エスカレーター乗降判定の横幅を広めに設定
   const ELEVATOR_PROXIMITY_RANGE = 44; // エレベーター付近の鬼の当たり判定距離
 
   const STICK_MAX_RADIUS = 58;
@@ -209,6 +209,7 @@
   let escalators = [];
   let elevators = [];
   let beltOffset = 0;
+  let walkCycleTime = 0;
 
   const bgCache = document.createElement('canvas');
 
@@ -336,24 +337,88 @@
     const bctx = bgCache.getContext('2d');
     const topY = Math.max(0, getFloorY(NUM_FLOORS) - 85);
     const totalH = stageConfig.baseY - topY;
+    const bWidth = stageConfig.buildingRight - stageConfig.buildingLeft;
 
     const bgGrad = bctx.createLinearGradient(0, topY, 0, stageConfig.baseY);
     bgGrad.addColorStop(0, '#dbeafe');
     bgGrad.addColorStop(0.38, '#f8f6f2');
     bgGrad.addColorStop(1, '#f3ece1');
     bctx.fillStyle = bgGrad;
-    bctx.fillRect(
-      stageConfig.buildingLeft,
-      topY,
-      stageConfig.buildingRight - stageConfig.buildingLeft,
-      totalH
-    );
+    bctx.fillRect(stageConfig.buildingLeft, topY, bWidth, totalH);
 
+    // 吹き抜け上部のガラス天窓・梁ディテール（薄めで視認性維持）
+    bctx.strokeStyle = 'rgba(148, 163, 184, 0.25)';
+    bctx.lineWidth = 1;
+    const skylightTop = topY + 12;
+    bctx.beginPath();
+    bctx.moveTo(stageConfig.buildingLeft + 10, skylightTop);
+    bctx.lineTo(stageConfig.buildingRight - 10, skylightTop);
+    bctx.stroke();
+
+    const ribCount = stageConfig.isPortrait ? 8 : 14;
+    for (let i = 1; i < ribCount; i++) {
+      const rx = stageConfig.buildingLeft + (bWidth / ribCount) * i;
+      bctx.beginPath();
+      bctx.moveTo(rx, topY);
+      bctx.lineTo(rx - 18, skylightTop + 26);
+      bctx.stroke();
+    }
+
+    // 柱とショップサイン／装飾ライン
     bctx.fillStyle = 'rgba(214, 198, 175, 0.24)';
     for (const px of stageConfig.pillarXs) {
       bctx.fillRect(px - 8, topY, 16, totalH);
     }
 
+    // 各フロアの淡いショップ帯・照明バー・観葉鉢シルエット
+    for (let f = 1; f <= NUM_FLOORS; f++) {
+      const fy = getFloorY(f);
+      const bandTop = fy - 24;
+
+      // ショップ壁面の薄いアクセント帯
+      bctx.fillStyle = f % 2 === 0
+        ? 'rgba(224, 242, 254, 0.25)'
+        : 'rgba(254, 243, 199, 0.22)';
+      bctx.fillRect(stageConfig.buildingLeft + 4, bandTop, bWidth - 8, 18);
+
+      // ショップ看板風の小さなプレート
+      const signWidths = stageConfig.isPortrait ? [44, 38] : [68, 56, 62];
+      const signStart = stageConfig.centerX - (stageConfig.isPortrait ? 56 : 95);
+      bctx.fillStyle = 'rgba(120, 113, 108, 0.16)';
+      bctx.strokeStyle = 'rgba(120, 113, 108, 0.22)';
+      bctx.lineWidth = 1;
+      for (let s = 0; s < signWidths.length; s++) {
+        const sw = signWidths[s];
+        const sx = signStart + s * (sw + 18);
+        bctx.beginPath();
+        bctx.roundRect(sx, bandTop + 3, sw, 10, 3);
+        bctx.fill();
+        bctx.stroke();
+      }
+
+      // 吹き抜け手すり風の細線（床ラインの少し上）
+      bctx.strokeStyle = 'rgba(148, 163, 184, 0.28)';
+      bctx.lineWidth = 1.2;
+      bctx.beginPath();
+      bctx.moveTo(stageConfig.buildingLeft + 6, fy - 9);
+      bctx.lineTo(stageConfig.buildingRight - 6, fy - 9);
+      bctx.stroke();
+
+      // 端側の小さな観葉植物シルエット
+      const plantXs = [stageConfig.buildingLeft + 18, stageConfig.buildingRight - 18];
+      for (const plx of plantXs) {
+        bctx.fillStyle = 'rgba(168, 162, 158, 0.35)';
+        bctx.fillRect(plx - 5, fy - 8, 10, 8);
+        bctx.fillStyle = 'rgba(74, 222, 128, 0.24)';
+        bctx.beginPath();
+        bctx.arc(plx - 4, fy - 12, 5, 0, Math.PI * 2);
+        bctx.arc(plx + 4, fy - 12, 5, 0, Math.PI * 2);
+        bctx.arc(plx, fy - 16, 5.5, 0, Math.PI * 2);
+        bctx.fill();
+      }
+    }
+
+    // 差し込み光
     for (let i = 0; i < stageConfig.rayBaseXs.length; i++) {
       const rx = stageConfig.rayBaseXs[i];
       const rayGrad = bctx.createLinearGradient(rx, topY, rx + 70, stageConfig.baseY);
@@ -567,6 +632,7 @@
     elevDecisionTimer: 0,
     elevConfirmedDest: null,
     facing: 1,
+    isMovingHoriz: false,
 
     reset() {
       this.x = stageConfig.centerX;
@@ -583,6 +649,7 @@
       this.elevDecisionTimer = 0;
       this.elevConfirmedDest = null;
       this.facing = 1;
+      this.isMovingHoriz = false;
     },
 
     enterElevator(elev) {
@@ -596,6 +663,7 @@
       this.elevHasMovedAim = false;
       this.elevDecisionTimer = 0;
       this.elevConfirmedDest = null;
+      this.isMovingHoriz = false;
       elev.state = 'IDLE';
       elev.doorTimer = 0;
       elev.closedIdleTimer = 0;
@@ -618,6 +686,7 @@
       this.elevDecisionTimer = 0;
       this.elevConfirmedDest = null;
       this.elevExitCooldown = 1.2;
+      this.facing = exitDir;
     }
   };
 
@@ -921,7 +990,9 @@
       calledElevId: null,
       calledFloor: null,
       preferEscalator,
-      strategy
+      strategy,
+      facing: -1,
+      isMovingHoriz: false
     });
     enemyDisplay.textContent = enemies.length;
   }
@@ -936,7 +1007,7 @@
     if (player.state === 'WALKING') {
       if (code === 'KeyW' || code === 'ArrowUp') {
         for (const elev of elevators) {
-          if (Math.abs(player.x - elev.x) < 34) {
+          if (Math.abs(player.x - elev.x) < 38) {
             const otherCallWaiting = elev.hasPendingOtherFloorCall(player.floor);
             if (elev.playerBlockedUntilCallCleared && otherCallWaiting) {
               return;
@@ -973,6 +1044,7 @@
           player.escProgress = 0;
           player.x = chosen.startX;
           player.y = chosen.startY;
+          player.isMovingHoriz = false;
           return;
         }
       }
@@ -1030,8 +1102,7 @@
     const visitedCost = {};
     visitedCost[enemy.floor] = 0;
 
-    let bestPlan = null;
-    let minTotalCost = Infinity;
+    const candidatePlans = [];
 
     while (queue.length > 0) {
       let minIdx = 0;
@@ -1042,14 +1113,12 @@
       }
       const curr = queue.splice(minIdx, 1)[0];
 
-      if (curr.cost >= minTotalCost) continue;
-
       if (curr.floor === targetFloor) {
         const finalWalkCost = Math.abs(targetX - curr.x) / ENEMY_SPEED;
-        if (curr.cost + finalWalkCost < minTotalCost) {
-          minTotalCost = curr.cost + finalWalkCost;
-          bestPlan = curr.firstStep || { action: 'CHASE', x: targetX, exactEscDrop: false };
-        }
+        candidatePlans.push({
+          cost: curr.cost + finalWalkCost,
+          plan: curr.firstStep || { action: 'CHASE', x: targetX, exactEscDrop: false }
+        });
         continue;
       }
 
@@ -1062,13 +1131,14 @@
           let escMult = 1.0;
           if (isShortFloorHop && enemy.preferEscalator && !elevatorLoopActive) {
             escMult = 0.55;
-          } else if (isLongFloorHop) {
-            escMult = 1.35;
+          } else if (isLongFloorHop && !elevatorLoopActive) {
+            // 3階差以上でもエスカレータールートが極端に不利にならないよう緩和＋ランダム揺らぎ
+            escMult = 0.85 + Math.random() * 0.35;
           }
 
           const nextCost = curr.cost + (walkTime + rideTime) * escMult;
 
-          if (visitedCost[esc.toFloor] === undefined || nextCost < visitedCost[esc.toFloor] + 1.5) {
+          if (visitedCost[esc.toFloor] === undefined || nextCost < visitedCost[esc.toFloor] + 2.2) {
             if (visitedCost[esc.toFloor] === undefined || nextCost < visitedCost[esc.toFloor]) {
               visitedCost[esc.toFloor] = nextCost;
             }
@@ -1092,36 +1162,76 @@
             : (Math.abs(elev.currentFloor - curr.floor) * stageConfig.floorHeight) / elev.speed + (elevatorLoopActive ? 1.2 : 2.5);
           const elevTravel = (Math.abs(targetFloor - curr.floor) * stageConfig.floorHeight) / elev.speed;
 
+          // プレイヤーのX座標と反対側にあるエレベーターは遠回りになりやすいので重みを増やす
+          const playerOnRight = targetX >= stageConfig.centerX;
+          const elevIsOppositeSide = (playerOnRight && elev.id === 'LEFT') || (!playerOnRight && elev.id === 'RIGHT');
+
           let elevMult = 1.0;
           if (elevatorLoopActive) {
             elevMult = 0.45;
           } else if (isShortFloorHop && enemy.preferEscalator) {
             elevMult = 1.65;
           } else if (isLongFloorHop) {
-            elevMult = 0.65;
+            // 遠距離でも反対側エレベーター確定にしないようベースコストをやや高めに
+            elevMult = 1.15 + Math.random() * 0.45;
           }
 
-          // 往復検知中でないとき、1階差のエレベーター割合を少しだけ下げる
           if (!elevatorLoopActive && isSingleFloorHop) {
             elevMult *= 1.22;
           }
 
+          if (!elevatorLoopActive && elevIsOppositeSide) {
+            // 反対側エレベーターは基本遠回り扱い（ランダムで低確率に選ばれる程度）
+            elevMult *= 1.75;
+          }
+
           const elevTotalCost = curr.cost + (walkToElev + elevWait + elevTravel) * elevMult;
 
-          if (elevTotalCost < minTotalCost) {
-            minTotalCost = elevTotalCost;
-            bestPlan = curr.firstStep || {
+          candidatePlans.push({
+            cost: elevTotalCost,
+            plan: curr.firstStep || {
               action: 'USE_ELEVATOR',
               elev: elev,
               x: elev.x,
               destFloor: targetFloor
-            };
-          }
+            }
+          });
         }
       }
     }
 
-    return bestPlan || { action: 'CHASE', x: targetX, exactEscDrop: false };
+    if (candidatePlans.length === 0) {
+      return { action: 'CHASE', x: targetX, exactEscDrop: false };
+    }
+
+    // 上位候補から重み付きランダムで選ぶことで、「反対側エレベーターほぼ確定」を崩す
+    candidatePlans.sort((a, b) => a.cost - b.cost);
+    const topCandidates = candidatePlans.slice(0, Math.min(4, candidatePlans.length));
+
+    const weights = topCandidates.map((c, idx) => {
+      const diffFromBest = Math.max(0, c.cost - topCandidates[0].cost);
+      let w = Math.exp(-diffFromBest * 0.85) / (idx + 1);
+      if (c.plan && c.plan.action === 'USE_ELEVATOR' && c.plan.elev) {
+        const playerOnRight = targetX >= stageConfig.centerX;
+        const isOpposite = (playerOnRight && c.plan.elev.id === 'LEFT') || (!playerOnRight && c.plan.elev.id === 'RIGHT');
+        if (isOpposite && !elevatorLoopActive) {
+          // 反対側エレベーターはたまにだけ出るランダム枠にする
+          w *= 0.16;
+        }
+      }
+      return Math.max(0.01, w);
+    });
+
+    const totalWeight = weights.reduce((acc, v) => acc + v, 0);
+    let r = Math.random() * totalWeight;
+    for (let i = 0; i < topCandidates.length; i++) {
+      r -= weights[i];
+      if (r <= 0) {
+        return topCandidates[i].plan;
+      }
+    }
+
+    return topCandidates[0].plan;
   }
 
   function updateStickRepeat(dt) {
@@ -1144,6 +1254,7 @@
 
   function update(dt) {
     beltOffset = (beltOffset + ESCALATOR_SPEED * dt) % 1200;
+    walkCycleTime += dt * 11;
     updateStickRepeat(dt);
 
     if (gameState === 'COUNTDOWN') {
@@ -1226,17 +1337,21 @@
     }
 
     if (player.state === 'WALKING') {
-      if (horizInput !== 0) {
+      if (Math.abs(horizInput) > 0.02) {
         player.facing = Math.sign(horizInput);
+        player.isMovingHoriz = true;
         player.x += horizInput * PLAYER_SPEED * dt;
         player.x = Math.max(
           stageConfig.buildingLeft + 15,
           Math.min(stageConfig.buildingRight - 15, player.x)
         );
+      } else {
+        player.isMovingHoriz = false;
       }
       player.y = getFloorY(player.floor);
 
     } else if (player.state === 'ESCALATOR') {
+      player.isMovingHoriz = false;
       const esc = player.escObj;
       const dist = Math.hypot(esc.endX - esc.startX, esc.endY - esc.startY);
       player.escProgress += (ESCALATOR_SPEED * dt) / dist;
@@ -1253,6 +1368,7 @@
       }
 
     } else if (player.state === 'ELEVATOR' && player.elevObj) {
+      player.isMovingHoriz = false;
       const elev = player.elevObj;
       player.x = elev.x;
       player.y = elev.y;
@@ -1282,6 +1398,8 @@
 
   function updateEnemy(enemy, dt) {
     if (enemy.state === 'ENTERING') {
+      enemy.isMovingHoriz = true;
+      enemy.facing = -1;
       const startX = stageConfig.spawnX + stageConfig.tunnelDx;
       const startY = getFloorY(1) + stageConfig.tunnelDy;
       const endX = stageConfig.spawnX;
@@ -1312,6 +1430,8 @@
       const threshold = goal.exactEscDrop ? 1.5 : 6;
 
       if (Math.abs(diffX) > threshold) {
+        enemy.facing = Math.sign(diffX);
+        enemy.isMovingHoriz = true;
         const step = Math.min(Math.abs(diffX), ENEMY_SPEED * dt);
         enemy.x += Math.sign(diffX) * step;
         enemy.x = Math.max(
@@ -1319,6 +1439,7 @@
           Math.min(stageConfig.buildingRight - 15, enemy.x)
         );
       } else {
+        enemy.isMovingHoriz = false;
         if (goal.exactEscDrop) {
           enemy.x = goal.x;
         }
@@ -1351,6 +1472,7 @@
       enemy.y = getFloorY(enemy.floor);
 
     } else if (enemy.state === 'ESCALATOR') {
+      enemy.isMovingHoriz = false;
       const esc = enemy.escObj;
       const dist = Math.hypot(esc.endX - esc.startX, esc.endY - esc.startY);
       enemy.escProgress += (ESCALATOR_SPEED * dt) / dist;
@@ -1369,6 +1491,7 @@
       }
 
     } else if (enemy.state === 'ELEVATOR' && enemy.elevObj) {
+      enemy.isMovingHoriz = false;
       const elev = enemy.elevObj;
       enemy.x = elev.x;
       enemy.y = elev.y;
@@ -1444,8 +1567,9 @@
 
     const skirtThick = 6;
     const glassHeight = 16;
-    const handrailColor = isUp ? '#0d9488' : '#ea580c';
-    const handrailHighlight = isUp ? '#99f6e4' : '#fed7aa';
+    // 第1弾カラー案：上り＝エメラルドグリーン、下り＝ローズコーラル
+    const handrailColor = isUp ? '#059669' : '#e11d48';
+    const handrailHighlight = isUp ? '#a7f3d0' : '#fecdd3';
 
     ctx.fillStyle = '#94a3b8';
     ctx.strokeStyle = '#334155';
@@ -1459,7 +1583,7 @@
     ctx.fill();
     ctx.stroke();
 
-    ctx.fillStyle = isUp ? 'rgba(204, 251, 241, 0.42)' : 'rgba(255, 237, 213, 0.42)';
+    ctx.fillStyle = isUp ? 'rgba(167, 243, 208, 0.36)' : 'rgba(254, 205, 211, 0.36)';
     ctx.beginPath();
     ctx.moveTo(esc.startX + nx * skirtThick, esc.startY + ny * skirtThick);
     ctx.lineTo(esc.endX + nx * skirtThick, esc.endY + ny * skirtThick);
@@ -1738,23 +1862,40 @@
 
     const py = (player.state === 'ELEVATOR' && player.elevObj) ? player.elevObj.y : player.y;
     const px = (player.state === 'ELEVATOR' && player.elevObj) ? player.elevObj.x : player.x;
-    drawCharacter(px, py, '#0284c7', '#0369a1', 'YOU', 1);
+    drawWalkerFigure(px, py, {
+      role: 'player',
+      facing: player.facing,
+      moving: player.isMovingHoriz || player.state === 'ESCALATOR',
+      scale: 1
+    });
 
     for (const enemy of enemies) {
-      const label = enemy.preferEscalator ? '鬼★' : '鬼';
+      const isSpecial = enemy.preferEscalator;
       if (enemy.state === 'ENTERING') {
         const p = Math.min(1, enemy.enterProgress);
         const alpha = 0.35 + p * 0.65;
         const scale = 0.82 + p * 0.18;
         ctx.save();
         ctx.globalAlpha = alpha;
-        drawCharacter(enemy.x, enemy.y, '#e11d48', '#881337', label, scale);
+        drawWalkerFigure(enemy.x, enemy.y, {
+          role: 'enemy',
+          isSpecial,
+          facing: enemy.facing,
+          moving: true,
+          scale
+        });
         ctx.restore();
       } else {
         const isRidingEsc = enemy.state === 'ESCALATOR';
         ctx.save();
         if (isRidingEsc) ctx.globalAlpha = 0.6;
-        drawCharacter(enemy.x, enemy.y, '#e11d48', '#881337', label, 1);
+        drawWalkerFigure(enemy.x, enemy.y, {
+          role: 'enemy',
+          isSpecial,
+          facing: enemy.facing,
+          moving: enemy.isMovingHoriz || isRidingEsc,
+          scale: 1
+        });
         ctx.restore();
       }
     }
@@ -1940,26 +2081,124 @@
     ctx.restore();
   }
 
-  function drawCharacter(x, y, fillColor, strokeColor, label, scale = 1) {
-    const w = ENTITY_W * scale;
-    const h = ENTITY_H * scale;
+  // ラベルなしで歩行アニメーションする人型キャラクター描画
+  function drawWalkerFigure(x, y, opts) {
+    const scale = opts.scale || 1;
+    const facing = opts.facing || 1;
+    const moving = !!opts.moving;
+    const isPlayer = opts.role === 'player';
+    const isSpecial = !!opts.isSpecial;
 
-    ctx.fillStyle = 'rgba(28, 25, 23, 0.16)';
-    ctx.fillRect(x - w * 0.45, y - 1, w * 0.9, 3 * scale);
+    const stride = moving ? Math.sin(walkCycleTime) : 0;
+    const bob = moving ? Math.abs(Math.cos(walkCycleTime)) * 2.2 * scale : 0;
 
-    ctx.fillStyle = fillColor;
-    ctx.strokeStyle = strokeColor;
-    ctx.lineWidth = 2;
+    ctx.save();
+    ctx.translate(x, y);
+
+    // 足元影
+    ctx.fillStyle = 'rgba(28, 25, 23, 0.18)';
     ctx.beginPath();
-    ctx.roundRect(x - w / 2, y - h, w, h, 5 * scale);
+    ctx.ellipse(0, 0, 10 * scale, 2.8 * scale, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.translate(0, -bob);
+    ctx.scale(facing * scale, scale);
+
+    const legLen = 11;
+    const hipY = -12;
+    const shoulderY = -23;
+    const headY = -29;
+
+    const bodyColor = isPlayer ? '#0284c7' : (isSpecial ? '#be123c' : '#dc2626');
+    const bodyStroke = isPlayer ? '#0369a1' : '#7f1d1d';
+    const limbColor = isPlayer ? '#1e293b' : '#450a0a';
+    const headColor = isPlayer ? '#38bdf8' : '#fb7185';
+
+    // 奥の脚・奥の腕
+    ctx.strokeStyle = limbColor;
+    ctx.lineWidth = 3.2;
+    ctx.lineCap = 'round';
+
+    ctx.beginPath();
+    ctx.moveTo(0, hipY);
+    ctx.lineTo(-stride * 6.5, hipY + legLen - Math.max(0, stride) * 2.5);
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.moveTo(0, shoulderY + 2);
+    ctx.lineTo(stride * 5.5, shoulderY + 9);
+    ctx.stroke();
+
+    // 胴体（ジャケット／パーカー風）
+    ctx.fillStyle = bodyColor;
+    ctx.strokeStyle = bodyStroke;
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.roundRect(-6.5, shoulderY, 13, 12.5, 4);
     ctx.fill();
     ctx.stroke();
 
-    ctx.fillStyle = '#1c1917';
-    ctx.font = `bold ${Math.round(10 * scale)}px sans-serif`;
-    ctx.textAlign = 'center';
-    ctx.fillText(label, x, y - h - 4 * scale);
-    ctx.textAlign = 'left';
+    // プレイヤーは胸元に明るいライン、鬼は威嚇ライン
+    ctx.strokeStyle = isPlayer ? '#e0f2fe' : '#fde047';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(-3.5, shoulderY + 4);
+    ctx.lineTo(3.5, shoulderY + 4);
+    ctx.stroke();
+
+    // 手前の脚
+    ctx.strokeStyle = limbColor;
+    ctx.lineWidth = 3.4;
+    ctx.beginPath();
+    ctx.moveTo(0, hipY);
+    ctx.lineTo(stride * 6.5, hipY + legLen - Math.max(0, -stride) * 2.5);
+    ctx.stroke();
+
+    // 頭
+    ctx.fillStyle = headColor;
+    ctx.strokeStyle = bodyStroke;
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.arc(0.5, headY, 6.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // 鬼はツノを生やして見た目で区別（特別個体は少し長め）
+    if (!isPlayer) {
+      ctx.fillStyle = isSpecial ? '#facc15' : '#fef08a';
+      ctx.strokeStyle = '#7f1d1d';
+      ctx.lineWidth = 1.1;
+      const hornTipY = isSpecial ? headY - 11.5 : headY - 9.5;
+      ctx.beginPath();
+      ctx.moveTo(-2.5, headY - 4.5);
+      ctx.lineTo(-1.2, hornTipY);
+      ctx.lineTo(1.2, headY - 5);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    } else {
+      // プレイヤーはキャップのつば
+      ctx.fillStyle = '#0369a1';
+      ctx.beginPath();
+      ctx.roundRect(1.5, headY - 4.5, 6.5, 2.5, 1.2);
+      ctx.fill();
+    }
+
+    // 目（進行方向を向く）
+    ctx.fillStyle = '#0f172a';
+    ctx.beginPath();
+    ctx.arc(3.5, headY - 0.5, 1.35, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 手前の腕
+    ctx.strokeStyle = bodyStroke;
+    ctx.lineWidth = 3.1;
+    ctx.beginPath();
+    ctx.moveTo(0, shoulderY + 2);
+    ctx.lineTo(-stride * 6, shoulderY + 9.5);
+    ctx.stroke();
+
+    ctx.restore();
   }
 
   function gameLoop(timestamp) {
