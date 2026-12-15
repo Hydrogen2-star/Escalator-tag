@@ -493,35 +493,45 @@
   }
 
   gameScreen.addEventListener('pointerdown', (e) => {
+    if (e.target && e.target.closest && (e.target.closest('#overlay') || e.target.closest('button'))) {
+      return;
+    }
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     startStickAt(e.clientX, e.clientY, e.pointerId);
   });
 
   window.addEventListener('pointermove', (e) => {
     if (!stick.active) return;
+    if (stick.pointerId !== null && e.pointerId !== undefined && e.pointerId !== stick.pointerId) {
+      return;
+    }
+    if (e.pointerType === 'mouse' && e.buttons === 0) {
+      resetStick();
+      return;
+    }
     const pt = screenToCanvasCoords(e.clientX, e.clientY);
     updateStickVector(pt);
   });
 
-  // 指を離したときは無条件で即座にリセット（重複登録・漏れ防止）
-  const releaseHandlers = [
-    [window, 'pointerup'],
-    [window, 'pointercancel'],
-    [document, 'pointerup'],
-    [document, 'pointercancel'],
-    [canvas, 'pointerup'],
-    [canvas, 'pointercancel'],
-    [window, 'touchend'],
-    [window, 'touchcancel'],
-    [document, 'touchend'],
-    [document, 'touchcancel'],
-    [window, 'blur']
-  ];
-  for (const [target, evtName] of releaseHandlers) {
-    target.addEventListener(evtName, () => {
+  window.addEventListener('pointerup', (e) => {
+    if (stick.pointerId === null || e.pointerId === undefined || e.pointerId === stick.pointerId) {
       resetStick();
-    }, { passive: true });
-  }
+    }
+  });
+  window.addEventListener('pointercancel', () => {
+    resetStick();
+  });
+  window.addEventListener('touchend', (e) => {
+    if (!e.touches || e.touches.length === 0) {
+      resetStick();
+    }
+  }, { passive: true });
+  window.addEventListener('touchcancel', () => {
+    resetStick();
+  }, { passive: true });
+  window.addEventListener('blur', () => {
+    resetStick();
+  });
 
   // プレイヤー
   const player = {
@@ -1674,11 +1684,16 @@
       drawSmartCountdown();
     }
 
-    // 指を押している間だけスティックを描画（プレイ画面の境界内のみ）
+    // プレイエリア（1F床線 baseY より上・建物左右内）のみにスティックを描画する
     if (stick.active && overlay.classList.contains('hidden')) {
       ctx.save();
       ctx.beginPath();
-      ctx.rect(0, 0, canvas.width, canvas.height);
+      ctx.rect(
+        stageConfig.buildingLeft,
+        0,
+        stageConfig.buildingRight - stageConfig.buildingLeft,
+        stageConfig.baseY
+      );
       ctx.clip();
       drawFloatingStick();
       ctx.restore();
