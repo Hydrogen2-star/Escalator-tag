@@ -1521,7 +1521,7 @@
     ctx.moveTo(frontLeft, frontBottom);
     ctx.lineTo(backLeft, frontBottom);
     ctx.moveTo(frontRight, frontBottom);
-    ctx.lineTo(backRight, backBottom);
+    ctx.lineTo(backRight, frontBottom);
     ctx.stroke();
 
     ctx.strokeStyle = '#ea580c';
@@ -1684,15 +1684,16 @@
       drawSmartCountdown();
     }
 
-    // プレイエリア（1F床線 baseY より上・建物左右内）のみにスティックを描画する
+    // プレイエリア（5F床〜1F床、建物左右内）のみにスティックを描画し、上下左右の余白には一切表示しない
     if (stick.active && overlay.classList.contains('hidden')) {
+      const topFloorY = getFloorY(NUM_FLOORS);
       ctx.save();
       ctx.beginPath();
       ctx.rect(
         stageConfig.buildingLeft,
-        0,
+        topFloorY,
         stageConfig.buildingRight - stageConfig.buildingLeft,
-        stageConfig.baseY
+        stageConfig.baseY - topFloorY
       );
       ctx.clip();
       drawFloatingStick();
