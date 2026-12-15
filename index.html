@@ -1216,84 +1216,7 @@
     }
   }
 
-  // 階差ごとのエスカレーター使用確率（残りがエレベーター使用確率）
-  // 1階差: 90% / 2階差: 65% / 3階差: 35% / 4階差: 8%
-  function getEscalatorChanceByFloorDiff(floorDiff, elevatorLoopActive) {
-    if (elevatorLoopActive) {
-      return 0.15;
-    }
-    if (floorDiff <= 1) {
-      return 0.90;
-    }
-    if (floorDiff === 2) {
-      return 0.65;
-    }
-    if (floorDiff === 3) {
-      return 0.35;
-    }
-    return 0.08;
-  }
-
-  function pickElevatorForEnemy(enemy, targetFloor) {
-    const canUseHere = enemy.noElevatorFloor !== enemy.floor;
-    const pool = canUseHere ? elevators : elevators.filter((el) => el.currentFloor !== enemy.floor);
-    const candidates = pool.length > 0 ? pool : elevators;
-
-    const weights = candidates.map((elev) => {
-      let w = 1.0 / (1 + Math.abs(elev.x - enemy.x) / 280);
-      const isStoppedOnSameFloor = elev.currentFloor === enemy.floor && elev.state !== 'MOVING';
-      const isOppositeSideFromEnemy =
-        (enemy.x >= stageConfig.centerX && elev.x < stageConfig.centerX) ||
-        (enemy.x < stageConfig.centerX && elev.x >= stageConfig.centerX);
-      if (isStoppedOnSameFloor && isOppositeSideFromEnemy) {
-        w *= 0.65; // 同階・左右逆側のエレベーターは割合を少し下げる
-      }
-      return Math.max(0.05, w);
-    });
-
-    const totalW = weights.reduce((acc, v) => acc + v, 0);
-    let r = Math.random() * totalW;
-    for (let i = 0; i < candidates.length; i++) {
-      r -= weights[i];
-      if (r <= 0) {
-        return {
-          action: 'USE_ELEVATOR',
-          elev: candidates[i],
-          x: candidates[i].x,
-          destFloor: targetFloor
-        };
-      }
-    }
-    const fallback = candidates[0];
-    return { action: 'USE_ELEVATOR', elev: fallback, x: fallback.x, destFloor: targetFloor };
-  }
-
-  function pickEscalatorForEnemy(enemy, targetFloor) {
-    const dirSign = Math.sign(targetFloor - enemy.floor);
-    const matching = escalators.filter(
-      (esc) => esc.fromFloor === enemy.floor && Math.sign(esc.toFloor - esc.fromFloor) === dirSign
-    );
-    const list = matching.length > 0 ? matching : escalators.filter((esc) => esc.fromFloor === enemy.floor);
-    if (list.length === 0) return null;
-
-    // 到着が早いエスカレーターに少し重みをつけつつランダム抽選
-    const weights = list.map((esc) => {
-      const walkT = Math.abs(esc.startX - enemy.x) / ENEMY_SPEED;
-      const rideT = Math.hypot(esc.endX - esc.startX, esc.endY - esc.startY) / ESCALATOR_SPEED;
-      const estTime = Math.max(0.2, walkT + rideT);
-      return 1.0 / estTime;
-    });
-    const totalW = weights.reduce((acc, v) => acc + v, 0);
-    let r = Math.random() * totalW;
-    for (let i = 0; i < list.length; i++) {
-      r -= weights[i];
-      if (r <= 0) {
-        return { action: 'USE_ESCALATOR', esc: list[i], x: list[i].startX };
-      }
-    }
-    return { action: 'USE_ESCALATOR', esc: list[0], x: list[0].startX };
-  }
-
+  // 共有されたコスト比較＆倍率ベースの findBestMoveForEnemy
   function findBestMoveForEnemy(enemy) {
     if (player.state === 'ESCALATOR' && enemy.floor === player.escObj.toFloor) {
       return { action: 'CHASE', x: player.escObj.endX, exactEscDrop: true };
@@ -1302,23 +1225,112 @@
     const targetFloor = player.state === 'ESCALATOR' ? player.escObj.toFloor :
                         player.state === 'ELEVATOR' ? player.elevObj.currentFloor : player.floor;
     const targetX = player.x;
+    const totalFloorDiff = Math.abs(targetFloor - enemy.floor);
+    const isSingleFloorHop = totalFloorDiff === 1;
+    const isShortFloorHop = totalFloorDiff >= 1 && totalFloorDiff <= 2;
+    const isLongFloorHop = totalFloorDiff >= 3;
+    const elevatorLoopActive = isPlayerLoopingElevator();
 
     if (enemy.floor === targetFloor && player.state !== 'ELEVATOR') {
       return { action: 'CHASE', x: targetX, exactEscDrop: false };
     }
 
-    const floorDiff = Math.abs(targetFloor - enemy.floor);
-    const elevatorLoopActive = isPlayerLoopingElevator();
-    const escChance = getEscalatorChanceByFloorDiff(floorDiff, elevatorLoopActive);
-    const useEscRoll = Math.random() < escChance;
+    const queue = [{ floor: enemy.floor, x: enemy.x, firstStep: null, cost: 0 }];
+    const visitedCost = {};
+    visitedCost[enemy.floor] = 0;
 
-    if (useEscRoll) {
-      const escPlan = pickEscalatorForEnemy(enemy, targetFloor);
-      if (escPlan) return escPlan;
-      return pickElevatorForEnemy(enemy, targetFloor);
-    } else {
-      return pickElevatorForEnemy(enemy, targetFloor);
+    let bestPlan = null;
+    let minTotalCost = Infinity;
+
+    while (queue.length > 0) {
+      let minIdx = 0;
+      for (let i = 1; i < queue.length; i++) {
+        if (queue[i].cost < queue[minIdx].cost) {
+          minIdx = i;
+        }
+      }
+      const curr = queue.splice(minIdx, 1)[0];
+
+      if (curr.cost >= minTotalCost) continue;
+
+      if (curr.floor === targetFloor) {
+        const finalWalkCost = Math.abs(targetX - curr.x) / ENEMY_SPEED;
+        if (curr.cost + finalWalkCost < minTotalCost) {
+          minTotalCost = curr.cost + finalWalkCost;
+          bestPlan = curr.firstStep || { action: 'CHASE', x: targetX, exactEscDrop: false };
+        }
+        continue;
+      }
+
+      for (const esc of escalators) {
+        if (esc.fromFloor === curr.floor) {
+          const walkTime = Math.abs(esc.startX - curr.x) / ENEMY_SPEED;
+          const dist = Math.hypot(esc.endX - esc.startX, esc.endY - esc.startY);
+          const rideTime = dist / ESCALATOR_SPEED;
+
+          let escMult = 1.0;
+          if (isShortFloorHop && enemy.preferEscalator && !elevatorLoopActive) {
+            escMult = 0.55;
+          } else if (isLongFloorHop) {
+            escMult = 1.35;
+          }
+
+          const nextCost = curr.cost + (walkTime + rideTime) * escMult;
+
+          if (visitedCost[esc.toFloor] === undefined || nextCost < visitedCost[esc.toFloor] + 1.5) {
+            if (visitedCost[esc.toFloor] === undefined || nextCost < visitedCost[esc.toFloor]) {
+              visitedCost[esc.toFloor] = nextCost;
+            }
+            queue.push({
+              floor: esc.toFloor,
+              x: esc.endX,
+              firstStep: curr.firstStep || { action: 'USE_ESCALATOR', esc: esc, x: esc.startX },
+              cost: nextCost
+            });
+          }
+        }
+      }
+
+      const canUseElevatorOnThisFloor = !(curr.firstStep === null && enemy.noElevatorFloor === curr.floor);
+
+      if (canUseElevatorOnThisFloor) {
+        for (const elev of elevators) {
+          const walkToElev = Math.abs(elev.x - curr.x) / ENEMY_SPEED;
+          const elevWait = (elev.state === 'DOOR_OPEN' && elev.currentFloor === curr.floor)
+            ? 0.25
+            : (Math.abs(elev.currentFloor - curr.floor) * stageConfig.floorHeight) / elev.speed + (elevatorLoopActive ? 1.2 : 2.5);
+          const elevTravel = (Math.abs(targetFloor - curr.floor) * stageConfig.floorHeight) / elev.speed;
+
+          let elevMult = 1.0;
+          if (elevatorLoopActive) {
+            elevMult = 0.45;
+          } else if (isShortFloorHop && enemy.preferEscalator) {
+            elevMult = 1.65;
+          } else if (isLongFloorHop) {
+            elevMult = 0.65;
+          }
+
+          // 往復検知中でないとき、1階差のエレベーター割合を少しだけ下げる
+          if (!elevatorLoopActive && isSingleFloorHop) {
+            elevMult *= 1.22;
+          }
+
+          const elevTotalCost = curr.cost + (walkToElev + elevWait + elevTravel) * elevMult;
+
+          if (elevTotalCost < minTotalCost) {
+            minTotalCost = elevTotalCost;
+            bestPlan = curr.firstStep || {
+              action: 'USE_ELEVATOR',
+              elev: elev,
+              x: elev.x,
+              destFloor: targetFloor
+            };
+          }
+        }
+      }
     }
+
+    return bestPlan || { action: 'CHASE', x: targetX, exactEscDrop: false };
   }
 
   function updateStickRepeat(dt) {
@@ -1508,7 +1520,7 @@
     if (enemy.state === 'WALKING') {
       enemy.aiTimer -= dt;
       if (enemy.aiTimer <= 0 || !enemy.targetGoal) {
-        enemy.aiTimer = 0.22;
+        enemy.aiTimer = 0.16;
         enemy.targetGoal = findBestMoveForEnemy(enemy);
       }
 
@@ -2168,7 +2180,6 @@
     ctx.restore();
   }
 
-  // 第3弾キャラクター：造形自体を刷新（プレイヤー＝キャップ＆リュックの探索者、鬼＝ツノ＆肩当て＆帯の鬼）
   function drawWalkerFigure(x, y, opts) {
     const scale = opts.scale || 1;
     const facing = opts.facing || 1;
@@ -2197,7 +2208,6 @@
 
     if (isPlayer) {
       // プレイヤー：キャップ帽＋バックパック＋太めシルエット
-      // バックパック（背中側・左方向）
       ctx.fillStyle = '#0369a1';
       ctx.strokeStyle = '#1e293b';
       ctx.lineWidth = 1.8;
@@ -2206,7 +2216,6 @@
       ctx.fill();
       ctx.stroke();
 
-      // 奥の脚
       ctx.strokeStyle = '#334155';
       ctx.lineWidth = 4.6;
       ctx.lineCap = 'round';
@@ -2215,7 +2224,6 @@
       ctx.lineTo(-swing * 7.5, -1.5);
       ctx.stroke();
 
-      // 手前の脚＋スニーカー
       ctx.strokeStyle = '#1e3a8a';
       ctx.lineWidth = 4.8;
       ctx.beginPath();
@@ -2231,7 +2239,6 @@
       ctx.fill();
       ctx.stroke();
 
-      // 胴体ジャケット
       ctx.fillStyle = '#f8fafc';
       ctx.strokeStyle = '#0284c7';
       ctx.lineWidth = 2.2;
@@ -2240,14 +2247,12 @@
       ctx.fill();
       ctx.stroke();
 
-      // 胸ポケット＆ジッパーライン
       ctx.fillStyle = '#0284c7';
       ctx.fillRect(-1, torsoTopY + 1, 2, 11);
       ctx.strokeStyle = '#0284c7';
       ctx.lineWidth = 1.4;
       ctx.strokeRect(2.2, torsoTopY + 4.5, 4.2, 3.8);
 
-      // 頭
       ctx.fillStyle = '#ffedd5';
       ctx.strokeStyle = '#334155';
       ctx.lineWidth = 2;
@@ -2256,7 +2261,6 @@
       ctx.fill();
       ctx.stroke();
 
-      // キャップ帽クラウン＆前ツバ
       ctx.fillStyle = '#0284c7';
       ctx.strokeStyle = '#0f172a';
       ctx.lineWidth = 1.6;
@@ -2266,7 +2270,6 @@
       ctx.fill();
       ctx.stroke();
 
-      // 前向きのツバ（バイザー）
       ctx.beginPath();
       ctx.moveTo(2, headCenterY - 3.5);
       ctx.lineTo(10.5, headCenterY - 2.2);
@@ -2275,13 +2278,11 @@
       ctx.fill();
       ctx.stroke();
 
-      // 目
       ctx.fillStyle = '#0f172a';
       ctx.beginPath();
       ctx.arc(4.2, headCenterY - 0.3, 1.5, 0, Math.PI * 2);
       ctx.fill();
 
-      // 腕
       ctx.strokeStyle = '#0284c7';
       ctx.lineWidth = 4.2;
       ctx.beginPath();
@@ -2295,7 +2296,6 @@
       const hornFill = isSpecial ? '#fde047' : '#f43f5e';
       const sashFill = isSpecial ? '#fb923c' : '#e11d48';
 
-      // 後ろになびく腰帯
       ctx.strokeStyle = sashFill;
       ctx.lineWidth = 3.2;
       ctx.lineCap = 'round';
@@ -2304,7 +2304,6 @@
       ctx.quadraticCurveTo(-11 - swing * 3, hipY + 1, -13 - swing * 4, hipY + 6);
       ctx.stroke();
 
-      // 脚
       ctx.strokeStyle = '#1e1b4b';
       ctx.lineWidth = 3.8;
       ctx.beginPath();
@@ -2314,7 +2313,6 @@
       ctx.lineTo(swing * 7, -1.5);
       ctx.stroke();
 
-      // 胴体
       ctx.fillStyle = bodyFill;
       ctx.strokeStyle = '#1e1b4b';
       ctx.lineWidth = 1.9;
@@ -2323,7 +2321,6 @@
       ctx.fill();
       ctx.stroke();
 
-      // 両肩の鬼の肩当て（スパイク／アーマー）
       ctx.fillStyle = hornFill;
       ctx.beginPath();
       ctx.moveTo(-9, torsoTopY + 2);
@@ -2339,7 +2336,6 @@
       ctx.closePath();
       ctx.fill();
 
-      // 鬼の頭
       ctx.fillStyle = bodyFill;
       ctx.strokeStyle = '#1e1b4b';
       ctx.lineWidth = 1.9;
@@ -2348,11 +2344,9 @@
       ctx.fill();
       ctx.stroke();
 
-      // 2本のツノ（前ツノ・奥ツノ）
       ctx.fillStyle = hornFill;
       ctx.strokeStyle = '#1e1b4b';
       ctx.lineWidth = 1.2;
-      // 後ろ側のツノ
       ctx.beginPath();
       ctx.moveTo(-3.5, headCenterY - 5);
       ctx.lineTo(-6.5, headCenterY - 12.5);
@@ -2360,7 +2354,7 @@
       ctx.closePath();
       ctx.fill();
       ctx.stroke();
-      // 前側のツノ
+
       ctx.beginPath();
       ctx.moveTo(1.5, headCenterY - 5.5);
       ctx.lineTo(3.5, headCenterY - 13);
@@ -2369,7 +2363,6 @@
       ctx.fill();
       ctx.stroke();
 
-      // 鋭い目＆牙ライン
       ctx.fillStyle = '#fef08a';
       ctx.beginPath();
       ctx.moveTo(1.8, headCenterY - 1.5);
@@ -2378,7 +2371,6 @@
       ctx.closePath();
       ctx.fill();
 
-      // 腕
       ctx.strokeStyle = sashFill;
       ctx.lineWidth = 3.4;
       ctx.beginPath();
