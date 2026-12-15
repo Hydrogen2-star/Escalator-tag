@@ -397,21 +397,20 @@
   let uiUpdateAccum = 0;
   let enemySpawnCount = 0;
 
-  // プレイヤーのエレベーター往復検知用
-  const playerElevHistory = [];
+  // プレイヤーのエレベーター利用履歴（10秒以内に3回で往復検知）
+  const playerElevUseHistory = [];
 
-  function recordPlayerFloorChange(newFloor) {
+  function recordPlayerElevatorUse() {
     if (gameState !== 'PLAYING' && gameState !== 'COUNTDOWN') return;
-    playerElevHistory.push({ time: survivalTime, floor: newFloor });
-    while (playerElevHistory.length > 0 && survivalTime - playerElevHistory[0].time > 6.5) {
-      playerElevHistory.shift();
+    playerElevUseHistory.push(survivalTime);
+    while (playerElevUseHistory.length > 0 && survivalTime - playerElevUseHistory[0] > 10.5) {
+      playerElevUseHistory.shift();
     }
   }
 
   function isPlayerLoopingElevator() {
-    if (player.state === 'ELEVATOR') return true;
-    const recent = playerElevHistory.filter((h) => survivalTime - h.time <= 6.0);
-    return recent.length >= 2;
+    const recentUses = playerElevUseHistory.filter((t) => survivalTime - t <= 10.0);
+    return recentUses.length >= 3;
   }
 
   // 入力状態
@@ -600,7 +599,7 @@
       elev.state = 'IDLE';
       elev.doorTimer = 0;
       elev.closedIdleTimer = 0;
-      recordPlayerFloorChange(this.floor);
+      recordPlayerElevatorUse();
     },
 
     exitElevator(elev, dir = null) {
@@ -619,7 +618,6 @@
       this.elevDecisionTimer = 0;
       this.elevConfirmedDest = null;
       this.elevExitCooldown = 1.2;
-      recordPlayerFloorChange(this.floor);
     }
   };
 
@@ -698,7 +696,6 @@
         const floor = enemy.calledFloor;
         const isMovingToThisFloor = this.state === 'MOVING' && this.targetFloor === floor;
         if (isMovingToThisFloor) {
-          // すでにこの階へ向かって動き始めている場合はキャンセルしない
           return;
         }
 
@@ -1020,6 +1017,7 @@
                         player.state === 'ELEVATOR' ? player.elevObj.currentFloor : player.floor;
     const targetX = player.x;
     const totalFloorDiff = Math.abs(targetFloor - enemy.floor);
+    const isSingleFloorHop = totalFloorDiff === 1;
     const isShortFloorHop = totalFloorDiff >= 1 && totalFloorDiff <= 2;
     const isLongFloorHop = totalFloorDiff >= 3;
     const elevatorLoopActive = isPlayerLoopingElevator();
@@ -1101,6 +1099,11 @@
             elevMult = 1.65;
           } else if (isLongFloorHop) {
             elevMult = 0.65;
+          }
+
+          // 往復検知中でないとき、1階差のエレベーター割合を少しだけ下げる
+          if (!elevatorLoopActive && isSingleFloorHop) {
+            elevMult *= 1.22;
           }
 
           const elevTotalCost = curr.cost + (walkToElev + elevWait + elevTravel) * elevMult;
@@ -1241,13 +1244,9 @@
       if (player.escProgress >= 1) {
         player.x = esc.endX;
         player.y = esc.endY;
-        const prevFloor = player.floor;
         player.floor = esc.toFloor;
         player.state = 'WALKING';
         player.escObj = null;
-        if (prevFloor !== player.floor) {
-          recordPlayerFloorChange(player.floor);
-        }
       } else {
         player.x = esc.startX + (esc.endX - esc.startX) * player.escProgress;
         player.y = esc.startY + (esc.endY - esc.startY) * player.escProgress;
@@ -1407,7 +1406,7 @@
 
   function startGame() {
     resetStick();
-    playerElevHistory.length = 0;
+    playerElevUseHistory.length = 0;
     applyStageLayout(true);
     elevators.forEach((e) => e.reset());
     player.reset();
